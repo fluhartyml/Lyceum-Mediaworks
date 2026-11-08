@@ -590,6 +590,23 @@ private struct CachedFolderList: View {
                     }
                 }
             }
+            // REM  RECENTLY VIEWED — amber 040, his word 2026-11-06: "A 'Recently viewed' row at the top of the library. Tapping a
+            // REM  title picks up where you stopped, from the stop points Mediaworks already saves" (PlayPositions.recent).
+            // REM  Each row is the library's own file row, so it plays, resumes and checks exactly like it does in its folder.
+            if isTop, !mediaOnly {
+                let recent = PlayPositions.shared.recent().compactMap { path in library.snapshot?.file(at: path).map { (path, $0) } }
+                if !recent.isEmpty {
+                    Section {
+                        ForEach(recent, id: \.0) { path, file in
+                            FileLink(path: path, fallback: file, queue: recent.map(\.0))
+                        }
+                    } header: {
+                        Text("Recently Viewed").font(.lyceumBody).textCase(nil)
+                            .accessibilityAddTraits(.isHeader)
+                            .accessibilityIdentifier("recentlyViewed")
+                    }
+                }
+            }
             // REM  THE THUMBS UP PLAYLIST at the top of the library — every file 👍'd on any device (platforms 001c).
             // REM  EVERY PLAYLIST at the top — Thumbs Up first, then by name (platforms PL5).
             if isTop, !mediaOnly {

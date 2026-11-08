@@ -56,6 +56,14 @@ final class PlayPositions {
     /// Kept only on this Mac — a full path, not a place in the library.
     private static func isSynced(_ key: String) -> Bool { !key.hasPrefix("/") }
 
+    /// Recently viewed (amber 040): library files stopped part-way, newest first. Only files in the library (not a Mac's
+    /// own full paths), and only ones with a place to pick up from — a file finished or barely started has none.
+    func recent(limit: Int = 10) -> [String] {
+        marks.filter { Self.isSynced($0.key) && $0.value.seconds > 0 }
+            .sorted { $0.value.when > $1.value.when }
+            .prefix(limit).map(\.key)
+    }
+
     /// This device's mark for `key`, in seconds — no waiting on iCloud.
     func local(_ key: String) -> Double { marks[key]?.seconds ?? 0 }
 
