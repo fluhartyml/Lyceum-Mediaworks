@@ -1040,6 +1040,9 @@ private struct CachedFileView: View {
     @State private var fullArt: Data?
     /// The card's own player while ▶ Preview runs — nil the rest of the time.
     @State private var preview: AVPlayer?
+    // REM  ITEM 2, HIG OPTION 3 (his "yes option 3", 2026-12-05): the art keeps "fit" (his 10-27 design) but its frame takes
+    // REM  the picture's own shape, so no bars show. The video's shape, read once its track loads; 16:9 until then.
+    @State private var previewAspect: CGFloat = 16.0 / 9.0
     /// ▶ Preview is a toggle — on, it stays on as ◀ ▶ moves through the folder, until Stop Preview, Play, or leaving the card.
     @State private var previewOn = false
     @State private var previewProblem: String?
@@ -1096,7 +1099,7 @@ private struct CachedFileView: View {
                     HStack(alignment: .top, spacing: 24) {
                         leftFrame
                             .frame(width: half)
-                            .frame(maxHeight: .infinity)
+                            .frame(maxHeight: .infinity, alignment: .top)
                         ScrollView { details.padding(.trailing, 8) }
                             #if os(tvOS)
                             .onMoveCommand { direction in
@@ -1168,8 +1171,11 @@ private struct CachedFileView: View {
     @ViewBuilder private var leftFrame: some View {
         if let preview, file.isVideo {
             PreviewLayer(player: preview)
+                .aspectRatio(previewAspect, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
         } else {
             CachedPicture(data: picture, isVideo: file.isVideo)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
         }
     }
 
@@ -1198,6 +1204,11 @@ private struct CachedFileView: View {
             let player = AVPlayer(url: url)
             preview = player
             player.play()
+            if let track = try? await player.currentItem?.asset.loadTracks(withMediaType: .video).first,
+               let (size, turn) = try? await track.load(.naturalSize, .preferredTransform) {
+                let shown = size.applying(turn)
+                if path == current, shown.height != 0 { previewAspect = abs(shown.width / shown.height) }
+            }
         }
     }
 
