@@ -251,7 +251,7 @@ struct TVStatsPanel: View {
             Text("Events").font(.lyceumHeadline).padding(.top, 8)
             ForEach(stats.events.reversed()) { event in
                 Text("\(Self.clock.string(from: event.clock))   at \(TVPlayer.clock(event.at))   \(event.text)")
-                    .lineLimit(1)
+                    .lineLimit(2)
             }
             Text("hold ▼ to hide").foregroundStyle(.secondary).padding(.top, 8)
         }

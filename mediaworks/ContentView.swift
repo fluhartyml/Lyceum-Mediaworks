@@ -217,8 +217,7 @@ private struct StatusBar: View {
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                 Text(library.status)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                    .lineLimit(2)
                     .lyceumHelp(library.status)
                 Spacer(minLength: 20)
                 if library.mode == .library, let checked = library.lastChecked {

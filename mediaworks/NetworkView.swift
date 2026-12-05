@@ -160,7 +160,7 @@ struct NetworkView: View {
             if let problem = s.problem { Text(problem).foregroundStyle(.orange) }
             else {
                 Text("\(s.files.formatted()) files").foregroundStyle(.secondary).monospacedDigit()
-                ForEach(s.folders, id: \.self) { Label($0, systemImage: "folder").lineLimit(1) }
+                ForEach(s.folders, id: \.self) { Label($0, systemImage: "folder").lineLimit(3) }
             }
         }
         .padding(14)
@@ -173,11 +173,11 @@ struct NetworkView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Image(systemName: Self.symbol(for: c.name)).font(.system(size: 22))
-                Text(c.name).font(.lyceumHeadline).lineLimit(1)
+                Text(c.name).font(.lyceumHeadline).lineLimit(2)
             }
             Text(streaming(c) ? "Streaming now" : "\(c.lastWhat) · \(c.lastSeen.formatted(date: .omitted, time: .shortened))")
                 .foregroundStyle(streaming(c) ? Color.accentColor : .secondary)
-            if let job = pulling[c.name] { Text("Sending “\(job.name)”").foregroundStyle(.green).lineLimit(1).truncationMode(.middle) }
+            if let job = pulling[c.name] { Text("Sending “\(job.name)”").foregroundStyle(.green).lineLimit(3) }
         }
         .padding(12)
         .frame(minWidth: 220, alignment: .leading)
@@ -208,7 +208,7 @@ struct NetworkView: View {
                     HStack {
                         Image(systemName: job.problem != nil ? "exclamationmark.triangle.fill" : job.state == .receiving ? "arrow.down.circle.fill" : "clock")
                             .foregroundStyle(job.problem != nil ? Color.orange : job.state == .receiving ? Color.green : Color.secondary)
-                        Text(job.name).lineLimit(1).truncationMode(.middle)
+                        Text(job.name).lineLimit(3)
                         Spacer()
                         Text(job.problem ?? (job.state == .receiving
                              ? "from \(job.pulling ?? job.origin) — \(Int(Double(job.have) / Double(max(job.size, 1)) * 100))%"
