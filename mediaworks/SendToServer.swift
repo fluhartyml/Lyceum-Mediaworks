@@ -358,7 +358,7 @@ struct SendToServerView: View {
             ProgressView(value: Double(queue.sentBytes), total: Double(max(queue.totalBytes, 1)))
             List(queue.items) { item in
                 HStack {
-                    Text(item.name).lineLimit(1).truncationMode(.middle)
+                    Text(item.name).lineLimit(3)
                     Spacer()
                     Text(size(item.size)).foregroundStyle(.secondary).monospacedDigit()
                     Text(words(item))

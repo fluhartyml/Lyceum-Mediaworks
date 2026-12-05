@@ -500,7 +500,7 @@ struct MacLibraryView: View {
                                 .monospacedDigit()
                             }
                             if !library.sync.status.isEmpty {
-                                Text(library.sync.status).lineLimit(1).truncationMode(.middle)
+                                Text(library.sync.status).lineLimit(3)
                             }
                             // REM  THE BUILD NUMBER ON EVERY SCREEN — his rule (BUILD-NUMBER-STANDARD), caught 2026-10-10 12:59 on
                             // REM  the iPhone: "it doesnt show the build number". It was only on the waiting-for-your-Mac screen.
@@ -1334,9 +1334,8 @@ private struct CachedFileView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text(file.name)
                     .font(.system(size: Self.nameMax, weight: .bold))
-                    .lineLimit(1)
+                    .lineLimit(3)
                     .minimumScaleFactor(Self.nameMin / Self.nameMax)
-                    .truncationMode(.middle)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .lyceumSelectable()
                 if twoFrames {

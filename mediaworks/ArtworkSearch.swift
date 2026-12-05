@@ -366,7 +366,7 @@ struct ArtworkSearchSheet: View {
                                     .frame(width: 160, height: 200)
                                     .overlay { if downloading == result.id { ProgressView() } }
                                     Text(result.title).lineLimit(2).multilineTextAlignment(.center)
-                                    Text(result.detail).font(.lyceumDetail).foregroundStyle(.secondary).lineLimit(1)
+                                    Text(result.detail).font(.lyceumDetail).foregroundStyle(.secondary).lineLimit(2)
                                 }
                                 .frame(width: 170)
                                 .contentShape(Rectangle())
@@ -492,7 +492,7 @@ struct ArtworkSearchSheet: View {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(field.number).foregroundStyle(.secondary).monospacedDigit()
                         Text(field.label).foregroundStyle(.secondary)
-                        Text(Self.shown(field, collectedInfo[field] ?? "")).lineLimit(1)
+                        Text(Self.shown(field, collectedInfo[field] ?? "")).lineLimit(3)
                         Spacer()
                         Button { collectedInfo[field] = nil } label: { Image(systemName: "xmark.circle") }
                             .buttonStyle(.borderless)

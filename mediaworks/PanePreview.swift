@@ -160,8 +160,7 @@ struct PreviewPicture: View {
                 ForEach(lines, id: \.self) { line in
                     Text(line)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                        .lineLimit(2)
                 }
             } else {
                 Spacer()

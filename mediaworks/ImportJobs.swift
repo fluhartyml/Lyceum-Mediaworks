@@ -390,7 +390,7 @@ struct ImportJobsSection: View {
                 Text("Coming in from other devices — \(master.open.count) waiting").font(.lyceumHeadline)
                 ForEach(master.jobs.suffix(200)) { job in
                     HStack {
-                        Text(job.name).lineLimit(1).truncationMode(.middle)
+                        Text(job.name).lineLimit(3)
                         Spacer()
                         Text(job.state == .done ? "Arrived" : job.state == .receiving
                              ? "\(ByteCountFormatter.string(fromByteCount: job.have, countStyle: .file)) of \(ByteCountFormatter.string(fromByteCount: job.size, countStyle: .file))"
