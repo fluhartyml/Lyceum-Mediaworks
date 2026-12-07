@@ -703,6 +703,19 @@ private struct CachedFolderList: View {
                     Label("Recently Viewed", systemImage: "clock.arrow.circlepath")
                 }
                 .accessibilityIdentifier("recentlyViewed")
+                // REM  SUBSCRIPTIONS — his ask 2026-12-07 (Subscriptions.swift). Only when a server has the folder chosen.
+                if let feed = library.snapshot?.subscriptions {
+                    NavigationLink {
+                        SubscriptionsList().tvFooter()
+                    } label: {
+                        HStack {
+                            Label("Subscriptions", systemImage: "play.square.stack")
+                            Spacer()
+                            Text("\(feed.days.reduce(0) { $0 + $1.paths.count })").foregroundStyle(.secondary).monospacedDigit()
+                        }
+                    }
+                    .accessibilityIdentifier("subscriptions")
+                }
             }
             if isTop, !mediaOnly {
                 ForEach(library.playlistNames, id: \.self) { name in
@@ -1058,7 +1071,7 @@ private struct PlaylistList: View {
 
 /// Play All and Shuffle All for a folder or playlist (2026-10-14) — on the TV it plays there; on an iPhone or iPad, on
 /// this device. Only checked files play (PL9). Shuffle All turns Shuffle on, as Apple Music's Shuffle button does.
-private struct PlayAllButtons: View {
+struct PlayAllButtons: View {
     let paths: [String]
     @Environment(MacLibrary.self) private var library
     #if os(tvOS)
@@ -1100,7 +1113,7 @@ extension View {
 }
 
 /// One file's row: its checkmark (tap to change) and a link to its page.
-private struct FileLink: View {
+struct FileLink: View {
     let path: String
     let fallback: CachedFile
     /// What Next / Previous step through — the playlist this row is in, or else the file's folder.
@@ -1121,9 +1134,9 @@ private struct FileLink: View {
     @Environment(TVTheater.self) private var theater
     @State private var showInfo = false
     @State private var editing = false
-    @State private var moving = false
     @State private var watching = false
     #endif
+    @State private var moving = false
 
     var body: some View {
         #if os(tvOS)
@@ -1179,7 +1192,9 @@ private struct FileLink: View {
         }
         .navigationDestination(isPresented: $showInfo) { CachedFileView(path: path, fallback: fallback).tvFooter() }
         .sheet(isPresented: $editing) { TVEditSheet(path: path, file: file).environment(library) }
-        .sheet(isPresented: $moving) { TVMoveSheet(path: path).environment(library) }
+        .sheet(isPresented: $moving) {
+            MoveToFolderSheet(path: path, root: library.snapshot?.root) { library.send(CacheRequest(op: .moveItem, path: path, newName: $0)) }
+        }
         .sheet(isPresented: $watching) { WatchlistSheet(path: path, title: file.info?.title ?? file.name).environment(library) }
     }
 
@@ -1238,7 +1253,15 @@ private struct FileLink: View {
         .swipeActions(edge: .trailing) {
             if let removal { Button(removal.label) { removal.action() }.tint(.orange) }
         }
-        .contextMenu { if let removal { Button(removal.label) { removal.action() } } }
+        .contextMenu {
+            if let removal { Button(removal.label) { removal.action() } }
+            // REM  MOVE TO FOLDER ON iPHONE AND iPAD — his ask 2026-12-07 (MoveToFolderSheet.swift). Your own videos are not in
+            // REM  the library until they arrive, so there is nothing to move yet.
+            if !MyVideos.isOwn(path) { Button { onLeave?(); moving = true } label: { Label("Move to Folder…", systemImage: "folder") } }
+        }
+        .sheet(isPresented: $moving) {
+            MoveToFolderSheet(path: path, root: library.snapshot?.root) { library.send(CacheRequest(op: .moveItem, path: path, newName: $0)) }
+        }
         #endif
     }
 }
@@ -1319,6 +1342,7 @@ private struct CachedFileView: View {
     @State private var editing = false
     @State private var scraping = false
     @State private var confirmTrash = false
+    @State private var moving = false
     @State private var scraped: (Data?, [TagField: String])?
     #endif
 
@@ -1398,6 +1422,14 @@ private struct CachedFileView: View {
                 scraped = (data, info)
                 scraping = false
                 Task { try? await Task.sleep(for: .milliseconds(400)); editing = true }
+            }
+        }
+        .sheet(isPresented: $moving) {
+            MoveToFolderSheet(path: current, root: library.snapshot?.root) { folder in
+                let name = (current as NSString).lastPathComponent
+                library.send(CacheRequest(op: .moveItem, path: current, newName: folder))
+                // The card stays on the file, at its new place.
+                renamedTo = folder + "/" + name
             }
         }
         .confirmationDialog("Move “\(file.name)” to the Trash?", isPresented: $confirmTrash, titleVisibility: .visible) {
@@ -1574,7 +1606,19 @@ private struct CachedFileView: View {
                     }
                     .buttonStyle(.bordered)
                     #else
-                    HStack(spacing: 14) { thumbButtons; watchlistButton }.buttonStyle(.bordered)
+                    // REM  One line where it fits. On the smallest iPhone the three side by side broke words in half
+                    // REM  ("Thum-bs Up", seen on the 16e 2026-12-07), so Watchlist goes under them there.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 14) { thumbButtons; watchlistButton }
+                        VStack(alignment: .leading, spacing: 14) { HStack(spacing: 14) { thumbButtons }; watchlistButton }
+                        VStack(alignment: .leading, spacing: 14) { thumbButtons; watchlistButton }
+                    }
+                    .buttonStyle(.bordered)
+                    #if os(iOS)
+                    if !MyVideos.isOwn(current) {
+                        Button { moving = true } label: { Label("Move to Folder…", systemImage: "folder") }.buttonStyle(.bordered)
+                    }
+                    #endif
                     #endif
                     Text(file.isChecked ? "Checked — in sync rotation" : "Unchecked — out of sync rotation")
                         .foregroundStyle(.secondary)

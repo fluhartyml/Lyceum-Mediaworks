@@ -90,6 +90,8 @@ struct SettingsView: View {
             #if os(macOS)
             // REM  THE IMPORT DRIVE (I01 / I01a / 026b) — LibraryIntake.swift.
             IntakeSettingsSection()
+            // REM  SUBSCRIPTIONS — the folder another tool fills; his ask 2026-12-07 (Subscriptions.swift).
+            SubscriptionsSettingsSection()
             // REM  SMART TVs (DLNA, 017 / 018) — DLNAServer.swift.
             DLNASettingsSection()
             // REM  MEDIAWORKS MACHINES + THE BUFFER (N16–N20) — MediaworksMachines.swift.

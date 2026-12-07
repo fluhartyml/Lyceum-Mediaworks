@@ -156,6 +156,10 @@ struct HybridLibraryView: View {
                 }
             }
             .toolbar {
+                if snapshot?.subscriptions != nil {
+                    Button { openWindow(id: "subscriptions") } label: { Label("Subscriptions", systemImage: "play.square.stack") }
+                        .lyceumHelp("Subscriptions — the newest videos, day by day")
+                }
                 Button { openWindow(id: "remotejobs") } label: { Label("Remote Jobs", systemImage: "arrow.left.arrow.right") }
                 Button { Task { await partner.refresh() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                 SettingsLink { Label("Mediaworks Machines", systemImage: "gearshape") }

@@ -122,8 +122,10 @@ final class LibraryCatalog {
         self.report = report
         loadPlaylistFiles()
         if LibraryPartner.shared.thisMacServes { announce() }
+        SubscriptionKeeper.shared.resume(library: root)
         while !Task.isCancelled {
-            let tree = await Task.detached { Self.walk(root) }.value
+            let feed = SubscriptionKeeper.shared.folder(in: root)
+            let tree = await Task.detached { Self.walk(root, subscriptions: feed) }.value
             guard !Task.isCancelled else { return }
             publish(tree)
             await readMissingTags(in: tree, under: root, report: report)
@@ -138,15 +140,20 @@ final class LibraryCatalog {
         var folder: CachedFolder
         /// Media files and their cache keys, for the tag pass.
         var media: [(url: URL, key: String)]
+        /// The subscriptions folder's day playlists (Subscriptions.swift).
+        var days: [SubscriptionDay] = []
     }
 
-    nonisolated private static func walk(_ root: URL) -> Found {
+    nonisolated private static func walk(_ root: URL, subscriptions: URL?) -> Found {
         var media: [(URL, String)] = []
+        let dayLists = subscriptions?.appending(path: SubscriptionFolder.playlists).standardizedFileURL.path
         func folder(_ url: URL) -> CachedFolder {
             var node = CachedFolder(name: url.lastPathComponent)
             for entry in FolderListing.entries(in: url) {
                 // REM  The Playlists folder holds .m3u8 files, not media — the playlists show at the top instead.
                 if entry.isFolder, url == root, entry.name == LibraryCatalog.playlistsFolderName { continue }
+                // The subscriptions' day playlists show under Subscriptions, not as a folder of .m3u files.
+                if entry.isFolder, let dayLists, entry.url.standardizedFileURL.path == dayLists { continue }
                 if entry.isFolder {
                     node.folders.append(folder(entry.url))
                 } else {
@@ -158,7 +165,9 @@ final class LibraryCatalog {
             return node
         }
         let tree = folder(root)
-        return Found(folder: tree, media: media.map { (url: $0.0, key: $0.1) })
+        // REM  The playlists are read AFTER the walk: a list written meanwhile could otherwise name a video the tree lacks.
+        let days = subscriptions.map { SubscriptionFolder.days(in: $0, library: root) } ?? []
+        return Found(folder: tree, media: media.map { (url: $0.0, key: $0.1) }, days: days)
     }
 
     nonisolated private static func key(_ entry: FolderEntry) -> String {
@@ -219,6 +228,7 @@ final class LibraryCatalog {
                                   root: fill(found.folder, base), playlists: playlists)
         own.serverBuild = "\(BuildStamp.number) · \(BuildStamp.commit)"
         own.claimsMaster = LibraryPartner.shared.thisMacIsMaster ? true : nil
+        own.subscriptions = SubscriptionKeeper.shared.feed(found.days, library: running)
         ownSnapshot = own
         ownPayload = (try? LibraryCache.encoder.encode(own)) ?? Data()
         republishMerged()
@@ -323,7 +333,7 @@ final class LibraryCatalog {
     // REM  the marks (Marks.json), puts them in the cache, and every device sees them on its next look. Nothing is deleted.
     private func apply(_ request: CacheRequest) {
         guard let path = request.path, !path.isEmpty,
-              ![.get, .file, .setTags, .trash, .getOwn, .takeIn, .renameFolder, .playlistFromFolder, .sendCheck, .sendIn, .sendReplace, .marksPatch, .importRegister, .importList, .importHold, .renameFile, .newFolder, .moveItem].contains(request.op) else { return }
+              ![.get, .file, .setTags, .trash, .getOwn, .takeIn, .renameFolder, .playlistFromFolder, .sendCheck, .sendIn, .sendReplace, .marksPatch, .importRegister, .importList, .importHold, .renameFile, .newFolder, .moveItem, .refreshSubscriptions].contains(request.op) else { return }
         if request.op == .renamePlaylist {
             // REM  A bad or taken name is refused before anything is recorded.
             guard let newName = request.newName?.trimmingCharacters(in: .whitespaces), Self.validName(newName),
@@ -365,7 +375,7 @@ final class LibraryCatalog {
             saveChanges()
         }
         switch request.op {
-        case .get, .file, .setTags, .trash, .getOwn, .takeIn, .renameFolder, .playlistFromFolder, .sendCheck, .sendIn, .sendReplace, .marksPatch, .importRegister, .importList, .importHold, .renameFile, .newFolder, .moveItem, .setPairing: return
+        case .get, .file, .setTags, .trash, .getOwn, .takeIn, .renameFolder, .playlistFromFolder, .sendCheck, .sendIn, .sendReplace, .marksPatch, .importRegister, .importList, .importHold, .renameFile, .newFolder, .moveItem, .setPairing, .refreshSubscriptions: return
         case .check: unchecked.remove(path)
         case .uncheck: unchecked.insert(path)
         case .thumbsUp:
@@ -826,6 +836,12 @@ final class LibraryCatalog {
         }
         deviceChanges.insert(change, at: 0)
         saveChanges()
+        // REM  This Mac's own half too: the other servers ask for that one (.getOwn), and until the walk ended they were told the
+        // REM  file was still in its old place — a delete or move there looked undone (found 2026-12-07).
+        if let own = ownSnapshot?.applying(request), let data = try? LibraryCache.encoder.encode(own) {
+            ownSnapshot = own
+            ownPayload = data
+        }
         // The answer goes back with the change already in it; the full walk follows in the background.
         if let current = snapshot {
             let changed = current.applying(request)
@@ -861,9 +877,46 @@ final class LibraryCatalog {
     /// Walks the library again now, so a change shows on every device without waiting for the five-minute walk.
     private func rescan() async {
         guard let root = running else { return }
-        let tree = await Task.detached { Self.walk(root) }.value
+        let feed = SubscriptionKeeper.shared.folder(in: root)
+        let tree = await Task.detached { Self.walk(root, subscriptions: feed) }.value
         publish(tree)
         await readMissingTags(in: tree, under: root, report: report)
+    }
+
+    // MARK: Subscriptions (Subscriptions.swift)
+
+    /// Asks for new subscription videos: on this Mac when the folder is its own, otherwise on the server that holds it.
+    /// Returns a problem, or nil.
+    func refreshSubscriptions(device: String?) async -> String? {
+        let keeper = SubscriptionKeeper.shared
+        if keeper.folder(in: running) != nil {
+            keeper.refresh(library: running)
+            if let device, keeper.problem == nil { report("\(device) asked for new subscription videos") }
+            return keeper.problem
+        }
+        guard let host = snapshot?.subscriptions?.host else { return "No server has a subscriptions folder." }
+        let partner = LibraryPartner.shared
+        guard await partner.ask(CacheRequest(op: .refreshSubscriptions, device: device), to: host) != nil else { return "\(host) did not respond." }
+        await partner.refresh()
+        return nil
+    }
+
+    /// The refresh started, ended or failed — the devices are told without walking the library.
+    func republishSubscriptions() { if let lastFound { publish(lastFound) } }
+
+    /// The downloading tool finished: the new files and lists go out now; their tags follow.
+    func readSubscriptionsAgain() async {
+        guard let root = running else { return }
+        let feed = SubscriptionKeeper.shared.folder(in: root)
+        let tree = await Task.detached { Self.walk(root, subscriptions: feed) }.value
+        publish(tree)
+        Task { await readMissingTags(in: tree, under: root, report: report) }
+    }
+
+    /// Another folder was chosen in Settings, or none.
+    func subscriptionsFolderChanged() {
+        SubscriptionKeeper.shared.resume(library: running)
+        Task { await readSubscriptionsAgain() }
     }
 
     private func undoTagsOrTrash(_ change: DeviceChange) async -> Bool {
@@ -1057,6 +1110,13 @@ final class LibraryCatalog {
                     ScreensaverPairing.shared.replace(pairing)
                 }
                 connection.send(content: Framing.frame(payload), completion: .contentProcessed { _ in connection.cancel() })
+                return
+            }
+            if request.op == .refreshSubscriptions {
+                Task { @MainActor in
+                    _ = await refreshSubscriptions(device: request.device)
+                    connection.send(content: Framing.frame(payload), completion: .contentProcessed { _ in connection.cancel() })
+                }
                 return
             }
             if routeToPartner(request, on: connection) { return }
@@ -1322,6 +1382,23 @@ extension LibraryCatalog {
                 while !copy.complete(), waited < 3600 { try? await Task.sleep(for: .seconds(1)); waited += 1 }
                 if copy.complete() { sendFile(url: copy.url, on: connection) }
                 else { connection.send(content: Framing.frame(Data()), completion: .contentProcessed { _ in connection.cancel() }) }
+            }
+            return true
+        case .moveItem:
+            // REM  A MOVE GOES TO THE SERVER HOLDING THE FILE, as a delete does. Before 2026-12-07 it was tried here, where the
+            // REM  file is not, and failed. The device is answered at once: between servers a big video takes a while to copy.
+            guard isPartnerFile, let host else { return false }
+            if let current = snapshot {
+                let changed = current.applying(request)
+                snapshot = changed
+                if let data = try? LibraryCache.encoder.encode(changed) { payload = data }
+            }
+            answer()
+            Task {
+                if await partner.ask(request, to: host, timeout: 3600) == nil {
+                    report("“\((path as NSString).lastPathComponent)” may not have moved — \(host) did not respond")
+                }
+                await partner.refresh()
             }
             return true
         case .renamePlaylist, .checkAll, .uncheckAll, .deletePlaylist, .checkFolder, .uncheckFolder:

@@ -98,6 +98,7 @@ struct DeviceChangesView: View {
         case .moveItem: "Moved to another folder"
         case .renameFolder: "Renamed folder"
         case .setPairing: "Changed music-over-video tags"
+        case .refreshSubscriptions: "Asked for new subscription videos"
         case .playlistFromFolder: "Made a playlist from a folder"
         }
     }

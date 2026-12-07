@@ -112,6 +112,16 @@ final class LibraryStore {
     }
 
     /// The file Theater plays.
+    /// What the Theater plays after `nowPlaying`, in order — a subscriptions day (his "watch the plylist", 2026-12-07).
+    /// Playing anything that is not in it leaves it behind.
+    var theaterQueue: [URL] = []
+
+    /// The file `step` places from the one playing; nil at either end, or when what is playing is not in the list.
+    func theaterNeighbor(_ step: Int) -> URL? {
+        guard let nowPlaying, let i = theaterQueue.firstIndex(of: nowPlaying), theaterQueue.indices.contains(i + step) else { return nil }
+        return theaterQueue[i + step]
+    }
+
     var nowPlaying: URL? {
         didSet { UserDefaults.standard.set(nowPlaying?.path, forKey: Keys.nowPlaying) }
     }

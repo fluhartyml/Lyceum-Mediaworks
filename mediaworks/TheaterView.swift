@@ -10,6 +10,7 @@
 
 import SwiftUI
 import AVKit
+import Combine
 import UniformTypeIdentifiers
 
 struct TheaterView: View {
@@ -57,6 +58,17 @@ struct TheaterView: View {
             }
         }
         .toolbar {
+            // Only while a list is playing.
+            if let now = library.nowPlaying, library.theaterQueue.contains(now) {
+                ToolbarItemGroup {
+                    Button("Previous", systemImage: "backward.end.fill") { library.nowPlaying = library.theaterNeighbor(-1) ?? now }
+                        .disabled(library.theaterNeighbor(-1) == nil)
+                        .lyceumHelp("Previous — the video before this one in the list")
+                    Button("Next", systemImage: "forward.end.fill") { library.nowPlaying = library.theaterNeighbor(1) ?? now }
+                        .disabled(library.theaterNeighbor(1) == nil)
+                        .lyceumHelp("Next — the video after this one in the list")
+                }
+            }
             ToolbarItem {
                 Button("Open…", systemImage: "folder") { choosingFile = true }
                     .keyboardShortcut("o", modifiers: .command)
@@ -70,6 +82,13 @@ struct TheaterView: View {
             library.nowPlaying = url
         }
         .task(id: library.nowPlaying) { start() }
+        // A list plays straight through: when this one ends, the next one starts; after the last, it stops.
+        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime).receive(on: DispatchQueue.main)) { note in
+            guard let item = note.object as? AVPlayerItem, item === player?.currentItem else { return }
+            // The last one in the list has no next file to mark it finished, so it is marked here.
+            if let now = library.nowPlaying { PlayedMarks.shared.add(PlayPositions.key(now)) }
+            if let next = library.theaterNeighbor(1) { library.nowPlaying = next }
+        }
         .onDisappear {
             keeper?.leave(); player?.pause()
             #if os(macOS)

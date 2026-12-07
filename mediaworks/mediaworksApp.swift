@@ -94,6 +94,14 @@ struct mediaworksApp: App {
         .defaultSize(width: 980, height: 620)
         .restorationBehavior(.disabled)
 
+        // REM  SUBSCRIPTIONS — new videos by day, Delete after playing, Refresh; his ask 2026-12-07. Window menu.
+        Window("Subscriptions", id: "subscriptions") {
+            MacSubscriptionsView()
+                .environment(library)
+        }
+        .defaultSize(width: 1000, height: 640)
+        .restorationBehavior(.disabled)
+
         // REM  THE APPLE TV REMOTE — his "press play from my mac ... to control the apple tv". In the Window menu.
         Window("Apple TV Remote", id: "tvremote") {
             MacTVRemoteView()

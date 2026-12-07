@@ -43,6 +43,11 @@ nonisolated enum PartnerMerge {
             lists[name] = mine
         }
         out.playlists = lists.isEmpty ? nil : lists
+        // This Mac's own subscriptions folder first; otherwise the first server that has one, marked with its name.
+        if out.subscriptions == nil, var feed = partner.subscriptions {
+            feed.host = feed.host ?? partnerName
+            out.subscriptions = feed
+        }
         return out
     }
 

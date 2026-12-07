@@ -184,7 +184,7 @@ final class PlayPositions {
         let nearEnd = duration.isFinite && duration > 0 && seconds > duration - Self.tail
         let startOver = seconds < Self.lead || nearEnd
         // REM  Played to the end — the watchlists let it go (A-041). Only library files; told once per stop, at the stop.
-        if nearEnd, now, Self.isSynced(key) { onFinished?(key) }
+        if nearEnd, now, Self.isSynced(key) { PlayedMarks.shared.add(key); onFinished?(key) }
         // REM  While playing, "barely started" is not written — the player is still finding its place (a seek in flight).
         if startOver && !now { return }
         let mark = Mark(seconds: startOver ? 0 : seconds, when: .now)
@@ -357,4 +357,27 @@ nonisolated final class PositionOnce: @unchecked Sendable {
     private var done = false
     private let lock = NSLock()
     func first() -> Bool { lock.lock(); defer { lock.unlock() }; if done { return false }; done = true; return true }
+}
+
+// REM  PLAYED — his word 2026-12-07: "delete the videos manually after playing". Subscriptions marks the videos this device
+// REM  played to the end, so it is plain which ones are done. Nothing is deleted because of it.
+/// The library files this device played to the end. Lists that show "Played" update the moment one is added.
+@MainActor
+@Observable
+final class PlayedMarks {
+    static let shared = PlayedMarks()
+    private static let key = "playedToEnd"
+    private var marks: [String: Date]
+
+    private init() { marks = (UserDefaults.standard.dictionary(forKey: Self.key) as? [String: Date]) ?? [:] }
+
+    func has(_ path: String) -> Bool { marks[path] != nil }
+
+    /// Newest 500 kept. A file outside the library (a full path) is not marked.
+    func add(_ path: String) {
+        guard !path.hasPrefix("/") else { return }
+        marks[path] = .now
+        if marks.count > 500 { for old in marks.sorted(by: { $0.value < $1.value }).prefix(marks.count - 500) { marks[old.key] = nil } }
+        UserDefaults.standard.set(marks, forKey: Self.key)
+    }
 }

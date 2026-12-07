@@ -99,6 +99,9 @@ nonisolated struct LibrarySnapshot: Codable, Sendable {
     /// E-012.1: his music-over-video tags and pairings, kept on the serving Mac (MusicOverVideo.swift) — nil when he has
     /// none, or from a Mac older than build 292, which never sent them.
     var pairing: MusicPairing?
+    /// The subscriptions folder's days and refresh (Subscriptions.swift) — nil when no server has one chosen, or from a
+    /// Mac older than build 312, which never sent it.
+    var subscriptions: SubscriptionFeed?
 }
 
 /// One follower's change to the master's checkmarks and playlists — adds and removes only, so a change made while the master
@@ -175,8 +178,9 @@ nonisolated struct CacheRequest: Codable, Sendable, Hashable {
     /// `importRegister` (picture = JSON [ImportJob]) · `importList` · `importHold` (path = the job's id) — imports through the
     /// master, with an iPhone as relay (ImportJobs.swift). Only from a device approved in the master's Settings.
     /// `setPairing` (path = "", picture = a JSON MusicPairing) — music over video's tags and pairings, set on a device (E-012.1).
+    /// `refreshSubscriptions` — leave a request for the tool that fills the subscriptions folder (Subscriptions.swift).
     /// `marksPatch` (picture = a JSON MarksPatch) — a follower's change to the master's checkmarks and playlists (MasterMarks).
-    enum Op: String, Codable, Sendable { case get, check, uncheck, thumbsUp, thumbsDown, file, setTags, trash, unthumb, renamePlaylist, checkAll, addToPlaylist, removeFromPlaylist, getOwn, takeIn, renameFolder, playlistFromFolder, deletePlaylist, uncheckAll, checkFolder, uncheckFolder, sendCheck, sendIn, sendReplace, marksPatch, importRegister, importList, importHold, renameFile, newFolder, moveItem, setPairing }
+    enum Op: String, Codable, Sendable { case get, check, uncheck, thumbsUp, thumbsDown, file, setTags, trash, unthumb, renamePlaylist, checkAll, addToPlaylist, removeFromPlaylist, getOwn, takeIn, renameFolder, playlistFromFolder, deletePlaylist, uncheckAll, checkFolder, uncheckFolder, sendCheck, sendIn, sendReplace, marksPatch, importRegister, importList, importHold, renameFile, newFolder, moveItem, setPairing, refreshSubscriptions }
     var op: Op
     /// The file, relative to the library root ("Music Videos/Rock/1990s/Queensryche - Silent Lucidity.mp4").
     var path: String?
@@ -436,6 +440,11 @@ nonisolated extension LibrarySnapshot {
     /// This copy with one device change applied — tags, a playlist rename, Check All, or a Trash move.
     func applying(_ request: CacheRequest) -> LibrarySnapshot {
         var copy = self
+        if request.op == .refreshSubscriptions {
+            if copy.subscriptions?.refreshing == nil { copy.subscriptions?.refreshing = .now }
+            copy.subscriptions?.problem = nil
+            return copy
+        }
         guard let path = request.path else { return copy }
         switch request.op {
         case .setPairing:
@@ -490,11 +499,13 @@ nonisolated extension LibrarySnapshot {
             }
         case .trash:
             copy.root = Self.removingFile(copy.root, path.split(separator: "/").map(String.init))
+            copy.subscriptions = copy.subscriptions?.removing(path)
         case .moveItem:
             // Shown moved at once on the device; the Mac's next listing confirms it (or puts it back if the move failed).
             guard let destination = request.newName, !destination.isEmpty, let file = copy.file(at: path) else { return copy }
             copy.root = Self.removingFile(copy.root, path.split(separator: "/").map(String.init))
             copy.root = Self.addingFile(copy.root, destination.split(separator: "/").map(String.init), file)
+            copy.subscriptions = copy.subscriptions?.removing(path)
         case .addToPlaylist:
             // A watchlist is started by its first file (A-041); any other playlist must already exist.
             guard let name = request.playlist else { return copy }
