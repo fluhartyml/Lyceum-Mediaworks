@@ -33,6 +33,8 @@ struct ContentView: View {
     // REM  once: decided at launch, and MachinesOnboardingView marks it seen the moment it appears. A force quit, Set Up
     // REM  Later or Continue all lead to the normal tabs; the machines are chosen in Settings → General from then on.
     @State private var setupOpen = !LibraryPartner.shared.machinesChosen
+    /// Apple's record of the sidebar: the order he dragged, and what Settings → Modules turned off.
+    @AppStorage(MacModules.key) private var customization: TabViewCustomization
     #endif
 
     var body: some View {
@@ -65,26 +67,14 @@ struct ContentView: View {
             #endif
             #else
             if let root = library.root {
-                switch library.mode {
-                case .library: libraryView(root: root)
-                case .commander: NavigationStack { CommanderView(root: root.url).toolbar { modeSwitch } }
-                case .theater: NavigationStack { TheaterView().toolbar { modeSwitch } }
-                case .status: NavigationStack { NetworkView(embedded: true).toolbar { modeSwitch } }
-                case .appleMusic: NavigationStack { AppleMusicView().toolbar { modeSwitch } }
-                }
+                modules { libraryView(root: root) } commander: { CommanderView(root: root.url) }
             } else if library.needsWriteAccess {
                 OnboardingView()
             } else if !LibraryPartner.shared.servers.isEmpty || !setupOpen {
                 // REM  N20 — a Mac with no library folder of its own: the hybrid library from the servers.
                 // REM  THE SAME THREE TABS ON EVERY MAC — his word, 2026-10-17: "it should also list the tabs library commander
                 // REM  and theater. on all servers and clients". Commander starts in the Lyceum (LyceumPlace.swift).
-                switch library.mode {
-                case .library: HybridLibraryView().toolbar { modeSwitch }
-                case .commander: NavigationStack { CommanderView(root: LyceumPlace.root).toolbar { modeSwitch } }
-                case .theater: NavigationStack { TheaterView().toolbar { modeSwitch } }
-                case .status: NavigationStack { NetworkView(embedded: true).toolbar { modeSwitch } }
-                case .appleMusic: NavigationStack { AppleMusicView().toolbar { modeSwitch } }
-                }
+                modules { HybridLibraryView() } commander: { CommanderView(root: LyceumPlace.root) }
             } else {
                 // REM  N20 — "the choose library folder to be choose media works machines". Shown whenever this Mac has no
                 // REM  folder of its own AND no servers ticked — and only on the first launch (setupOpen, above).
@@ -157,44 +147,32 @@ struct ContentView: View {
         #endif
     }
 
-    /// The Library / Commander / Theater switch, plus (on iPhone and iPad) Settings and About.
-    @ToolbarContentBuilder
-    private var modeSwitch: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            // REM  EVERY GLYPH NEEDS ITS OWN HOVER TEXT — his ask, 2026-10-08: "the glyphs need hover over
-            // REM  text to tell me what each one means." A segmented picker carries ONE tooltip for all three
-            // REM  icons, so on the Mac each mode is its own button (still drawn as one segmented group),
-            // REM  each with its own words.
-            #if os(macOS)
-            ControlGroup {
-                ForEach(AppMode.allCases) { mode in
-                    Toggle(isOn: Binding(get: { library.mode == mode }, set: { if $0 { library.mode = mode } })) {
-                        Label(mode.title, systemImage: mode.symbol)
+    #if os(macOS)
+    /// The Mac's modules in Apple's own sidebar: drag one to move it; Settings → Modules turns one on or off.
+    // REM  AMBER 2026-12-08 LINE 003, locked by him: "On the Mac, checkboxes in Settings and drag to reorder in the sidebar."
+    // REM  This replaces the row of glyph buttons at the top of the window (2026-10-08): each module now shows its name.
+    private func modules(@ViewBuilder library libraryPage: @escaping () -> some View,
+                         @ViewBuilder commander: @escaping () -> some View) -> some View {
+        @Bindable var library = library
+        return TabView(selection: $library.mode) {
+            ForEach(AppMode.allCases) { mode in
+                Tab(mode.title, systemImage: mode.symbol, value: mode) {
+                    switch mode {
+                    case .library: libraryPage()
+                    case .subscriptions: MacSubscriptionsView()
+                    case .commander: NavigationStack { commander() }
+                    case .theater: NavigationStack { TheaterView() }
+                    case .status: NavigationStack { NetworkView(embedded: true) }
+                    case .appleMusic: NavigationStack { AppleMusicView() }
                     }
-                    .toggleStyle(.button)
-                    .lyceumHelp(mode.help)
                 }
+                .customizationID(mode.rawValue)
             }
-            #else
-            @Bindable var library = library
-            Picker("View", selection: $library.mode) {
-                ForEach(AppMode.allCases) { mode in
-                    Label(mode.title, systemImage: mode.symbol).tag(mode)
-                }
-            }
-            .pickerStyle(.segmented)
-            .lyceumHelp("Library, Commander or Theater")
-            #endif
         }
-        #if os(iOS)
-        ToolbarItem {
-            Button("Settings", systemImage: "gearshape") { showingSettings = true }
-        }
-        ToolbarItem {
-            Button("About", systemImage: "info.circle") { showingAbout = true }
-        }
-        #endif
+        .tabViewStyle(.sidebarAdaptable)
+        .tabViewCustomization($customization)
     }
+    #endif
 
     private func libraryView(root: FolderNode) -> some View {
         @Bindable var library = library
@@ -235,7 +213,6 @@ struct ContentView: View {
                 #endif
             }
         }
-        .toolbar { modeSwitch }
     }
 }
 

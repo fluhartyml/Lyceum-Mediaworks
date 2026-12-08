@@ -16,12 +16,14 @@ enum AppMode: String, CaseIterable, Identifiable {
     // REM  STATUS — his naming, 2026-10-18: "WFC is our term but it is called Status in the tab". WFC = "waiting for caller",
     // REM  his 10-17 idea; the page is the Mediaworks Network (NetworkView), and "it needs a simpler way to see it".
     // REM  APPLE MUSIC — amber E-012.1 (2), his yes 2026-11-14 (AppleMusic.swift).
-    case library, commander, theater, status, appleMusic
+    // REM  SUBSCRIPTIONS joins them as a module — amber 2026-12-08 line 003 (its own window stays in the Window menu).
+    case library, subscriptions, commander, theater, status, appleMusic
     var id: String { rawValue }
     var title: String { self == .appleMusic ? "Apple Music" : rawValue.capitalized }
     var symbol: String {
         switch self {
         case .library: "books.vertical"
+        case .subscriptions: "play.square.stack"
         case .commander: "rectangle.split.2x1"
         case .theater: "play.rectangle"
         case .status: "antenna.radiowaves.left.and.right"
@@ -32,6 +34,7 @@ enum AppMode: String, CaseIterable, Identifiable {
     var help: String {
         switch self {
         case .library: "Library — browse your collection by folder"
+        case .subscriptions: "Subscriptions — the newest videos, day by day"
         case .commander: "Commander — two panes to copy, move, rename and delete files"
         case .theater: "Theater — play a video full size"
         case .status: "Status — the Mediaworks network: servers, devices calling in, and imports"

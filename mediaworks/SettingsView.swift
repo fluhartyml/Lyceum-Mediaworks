@@ -30,6 +30,10 @@ struct SettingsView: View {
             // REM  WHERE MEDIAWORKS LOOKS — amber 004.1 (MyVideos.swift). In Only This Device the Mac sections hide: showing
             // REM  them would start the network search that mode promises not to make.
             LibrarySourceSection()
+            // REM  MODULES — amber 2026-12-08 line 003 (Modules.swift). The iPad uses Apple's own Edit in its sidebar instead.
+            if !deviceOnly, UIDevice.current.userInterfaceIdiom == .phone {
+                Section { NavigationLink("Modules") { ModulesSettingsView() }.accessibilityIdentifier("modules") }
+            }
             #endif
             #if !os(macOS)
             if !deviceOnly {

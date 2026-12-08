@@ -22,8 +22,6 @@ import Network
 final class TVSheets {
     var settings = false
     var info = false
-    /// E-012.1 (2): the Apple Music page.
-    var appleMusic = false
 }
 
 struct TVHome: View {
@@ -33,6 +31,10 @@ struct TVHome: View {
     @Environment(\.scenePhase) private var scenePhase
     /// A title picked on the Top Shelf, waiting for the library to load (A-042).
     @State private var shelfPick: String?
+    @State private var modules = ModuleStore.shared
+    /// The tab on screen: a module's name, or Settings.
+    @State private var tab = ModuleStore.shared.shown.first?.rawValue ?? TVHome.settingsTab
+    private static let settingsTab = "settings"
 
     /// Plays the title picked on the Top Shelf from its stop point, Continue Watching queued after it.
     private func openFromShelf() {
@@ -49,16 +51,22 @@ struct TVHome: View {
             // REM  goes on settings and i press the < back on my remote it backs out of the media works app where i was
             // REM  expecting it to just back to the lyceum media folders". Outside the NavigationStack, Back went to tvOS.
             if library.snapshot != nil {
-                MacLibraryView(library: library)
+                // REM  MODULES — amber 2026-12-08 line 003 (Modules.swift): Apple's tab bar across the top. Settings is the last tab
+                // REM  and always there, so it is never out of reach; Back goes up to the tab bar before it leaves the app.
+                TabView(selection: $tab) {
+                    ForEach(modules.shown) { module in
+                        Tab(module.title, systemImage: module.symbol, value: module.rawValue) { page(module) }
+                    }
+                    Tab("Settings", systemImage: "gearshape", value: Self.settingsTab) { TVSettingsSheet() }
+                }
+                // Apple's lists on the TV put the icon right against the name; this opens a clear gap.
+                .labelIconToTitleSpacing(20)
             } else {
                 FromYourMacView(checkNow: library.checkNow).tvFooter()
             }
         }
         .sheet(isPresented: Binding(get: { sheets.settings }, set: { sheets.settings = $0 })) { TVSettingsSheet().environment(theater) }
         .sheet(isPresented: Binding(get: { sheets.info }, set: { sheets.info = $0 })) { AboutView() }
-        .fullScreenCover(isPresented: Binding(get: { sheets.appleMusic }, set: { sheets.appleMusic = $0 })) {
-            NavigationStack { AppleMusicView().navigationTitle("Apple Music") }
-        }
         // E-012.1 (2): Apple Music starting stops the TV's own player.
         .task { AppleMusicPlayback.shared.stopOthers = { [theater] in theater.stop() } }
         .environment(sheets)
@@ -82,6 +90,14 @@ struct TVHome: View {
         .fullScreenCover(isPresented: Binding(get: { theater.presented }, set: { theater.presented = $0 })) {
             TVPlayer().environment(theater).environment(library)
                 .overlay { BufferingBadge() }
+        }
+    }
+
+    @ViewBuilder private func page(_ module: AppModule) -> some View {
+        switch module {
+        case .library: MacLibraryView(library: library)
+        case .subscriptions: NavigationStack { SubscriptionsList().tvFooter() }.environment(library)
+        case .appleMusic: NavigationStack { AppleMusicView().navigationTitle("Apple Music") }
         }
     }
 }
@@ -119,7 +135,6 @@ struct TVFooter: ViewModifier {
                         Button { theater.previous() } label: { Label("Previous", systemImage: "backward.end.fill") }
                     }
                 }
-                Button { sheets.appleMusic = true } label: { Label("Apple Music", systemImage: "music.note.tv") }
                 Button { sheets.settings = true } label: { Label("Settings", systemImage: "gearshape") }
                 Button { sheets.info = true } label: { Label("Info", systemImage: "info.circle") }
             }
@@ -741,6 +756,8 @@ struct TVSettingsSheet: View {
         @Bindable var modes = PlayModes.shared
         NavigationStack {
             Form {
+                // REM  MODULES — amber 2026-12-08 line 003 (Modules.swift).
+                Section { NavigationLink("Modules") { ModulesSettingsView() }.accessibilityIdentifier("modules") }
                 // REM  SHUFFLE and REPEAT (2026-10-14, his "play them at random shuffle repeat one or all") — set here, because
                 // REM  the dark bar is display only (N15). The bar shows which are on.
                 Section("Playing a folder or playlist") {

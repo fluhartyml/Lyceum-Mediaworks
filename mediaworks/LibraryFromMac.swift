@@ -444,6 +444,9 @@ struct MacLibraryView: View {
         if let snapshot = library.snapshot {
             NavigationStack {
                 CachedFolderList(folder: snapshot.root, path: "", isTop: true, mediaOnly: mediaOnly)
+                    #if os(iOS)
+                    .settingsGear()
+                    #endif
                     // REM  A SERVER DOWN, SAID AT THE TOP — his word, 2026-11-08 12:2x: "i would think the alert to the apple tv
                     // REM  client is needed" · "yes build it". Build 255, every client — his word 12:5x: "all clients would
                     // REM  still need to know" · "yes build it for all clients". The serving Mac lists the ticked servers it cannot hear
@@ -561,9 +564,10 @@ struct StreamingSection: View {
     @Environment(PhonePlayer.self) private var phone: PhonePlayer?
 
     var body: some View {
-        if let phone {
+        // Only while the Library module is on (Modules.swift) — the button goes there.
+        if let phone, UIDevice.current.userInterfaceIdiom == .pad || ModuleStore.shared.isOn(.library) {
             Section {
-                Button { phone.page = PhonePlayer.libraryPage } label: {
+                Button { phone.module = .library } label: {
                     Label("Stream from Lyceum Library", systemImage: "play.rectangle.on.rectangle")
                 }
                 .accessibilityLabel("Stream Library")
@@ -735,19 +739,7 @@ private struct CachedFolderList: View {
                     Label("Recently Viewed", systemImage: "clock.arrow.circlepath")
                 }
                 .accessibilityIdentifier("recentlyViewed")
-                // REM  SUBSCRIPTIONS — his ask 2026-12-07 (Subscriptions.swift). Only when a server has the folder chosen.
-                if let feed = library.snapshot?.subscriptions {
-                    NavigationLink {
-                        SubscriptionsList().tvFooter()
-                    } label: {
-                        HStack {
-                            Label("Subscriptions", systemImage: "play.square.stack")
-                            Spacer()
-                            Text("\(feed.days.reduce(0) { $0 + $1.paths.count })").foregroundStyle(.secondary).monospacedDigit()
-                        }
-                    }
-                    .accessibilityIdentifier("subscriptions")
-                }
+                // Subscriptions was a row here until 2026-12-08; it is a module of its own now (Modules.swift).
             }
             if isTop, !mediaOnly {
                 ForEach(library.playlistNames, id: \.self) { name in

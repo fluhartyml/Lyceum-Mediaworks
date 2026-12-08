@@ -78,6 +78,9 @@ struct mediaworksApp: App {
                 SettingsView()
                     .environment(library)
                     .tabItem { Label("General", systemImage: "gearshape") }
+                // REM  MODULES — amber 2026-12-08 line 003 (Modules.swift).
+                MacModulesSettings()
+                    .tabItem { Label("Modules", systemImage: "square.grid.2x2") }
                 SortingSettingsView()
                     .tabItem { Label("Sorting", systemImage: "arrow.up.arrow.down") }
                 // REM  E-012 music over video — his tags, the pairing grid, the fields to use (MusicOverVideo.swift).

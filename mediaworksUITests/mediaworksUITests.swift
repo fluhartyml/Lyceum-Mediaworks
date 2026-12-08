@@ -33,6 +33,7 @@ final class mediaworksUITests: XCTestCase {
         // https://developer.apple.com/documentation/xcuiautomation
     }
 
+    #if !os(tvOS)
     // REM  HIS REPORT, 2026-10-15 09:01 on his iPhone, build 192: "none of the playlists or folders expand when tapped".
     // REM  Needs a Mac serving the library on the network (HomeLAB B). A folder row must open its folder.
     @MainActor
@@ -52,18 +53,76 @@ final class mediaworksUITests: XCTestCase {
         snap("2 Music Videos open", app)
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(row.waitForExistence(timeout: 5) && row.isHittable, "Back did not return to the Library")
-        // The sideways swipe still goes to the Theater page, and back.
-        // Only the Theater page shows "Theater" (or, with an Apple TV on the network, its "Apple TV" remote) —
-        // a row merely sliding under the swipe cannot fake it. (The first two versions of this check could.)
-        let theater = app.staticTexts.matching(NSPredicate(format: "label == 'Theater' OR label == 'Apple TV'")).firstMatch
-        XCTAssertFalse(theater.exists, "The Theater page was already showing")
-        app.swipeLeft()
-        XCTAssertTrue(theater.waitForExistence(timeout: 3), "Swiping left did not go to the Theater page")
-        snap("3 Theater", app)
-        app.swipeRight()
-        XCTAssertTrue(theater.waitForNonExistence(timeout: 3) && row.waitForExistence(timeout: 3),
-                      "Swiping right did not come back to the Library page")
     }
+    #endif
+
+    // REM  MODULES — amber 2026-12-08 line 003 (Modules.swift): Apple's tab bar, and Settings → Modules turns one off, moves one,
+    // REM  and both are kept after a relaunch. Only on the made-up library "Test Mac". iPhone only: the iPad uses Apple's own Edit.
+    #if os(iOS)
+    @MainActor
+    func testModulesTurnOffMoveAndAreKept() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-librarySource", "mac"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["From Test Mac"].waitForExistence(timeout: 30), "Needs the made-up library")
+        snap("1 Tabs", app)
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "The iPad uses Apple's own tab customization")
+        let tabs = app.tabBars.firstMatch
+        let names = ["Media", "Library", "Subscriptions", "Theater", "Apple Music"]
+        for name in names { XCTAssertTrue(tabs.buttons[name].exists, "No \(name) tab") }
+        XCTAssertFalse(tabs.buttons["More"].exists, "iOS added a More tab")
+        for name in names {
+            tabs.buttons[name].tap()
+            XCTAssertTrue(app.buttons["settingsGear"].waitForExistence(timeout: 5), "No Settings gear on \(name)")
+            snap("2 \(name)", app)
+        }
+        app.buttons["settingsGear"].firstMatch.tap()
+        app.buttons["modules"].firstMatch.tap()
+        let theater = app.switches["module-theater"]
+        XCTAssertTrue(theater.waitForExistence(timeout: 5), "No switch for Theater")
+        audit("Modules", app)
+        theater.switches.firstMatch.tap()
+        app.switches["module-subscriptions"].press(forDuration: 1.2)
+        app.buttons["Move Up"].tap()
+        snap("3 Modules", app)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(tabs.waitForExistence(timeout: 30))
+        XCTAssertFalse(tabs.buttons["Theater"].exists, "Theater came back after a relaunch")
+        XCTAssertLessThan(tabs.buttons["Subscriptions"].frame.minX, tabs.buttons["Library"].frame.minX, "The new order was not kept")
+        snap("4 After relaunch", app)
+    }
+    #endif
+
+    // REM  MODULES ON THE APPLE TV (line 003): the tab bar, every tab, then Settings → Modules: one off, one moved by press and hold.
+    #if os(tvOS)
+    @MainActor
+    func testTVModules() throws {
+        let app = XCUIApplication()
+        app.launch()
+        let tabs = app.tabBars.firstMatch
+        XCTAssertTrue(tabs.waitForExistence(timeout: 30), "No tab bar")
+        XCTAssertTrue(app.staticTexts["From Test Mac"].waitForExistence(timeout: 10), "Needs the made-up library")
+        for name in ["Library", "Subscriptions", "Apple Music", "Settings"] { XCTAssertTrue(tabs.buttons[name].exists, "No \(name) tab") }
+        let remote = XCUIRemote.shared
+        for _ in 0..<6 where !tabs.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists { remote.press(.up) }
+        snap("1 Library", app)
+        remote.press(.right); sleep(2); snap("2 Subscriptions", app)
+        remote.press(.right); sleep(2); snap("3 Apple Music", app)
+        remote.press(.right); sleep(2); snap("4 Settings", app)
+        remote.press(.down); sleep(1); remote.press(.select)
+        let music = app.descendants(matching: .any)["module-appleMusic"].firstMatch
+        XCTAssertTrue(music.waitForExistence(timeout: 5), "Settings → Modules did not open")
+        snap("5 Modules", app)
+        remote.press(.down); sleep(1)
+        remote.press(.select, forDuration: 1.5)
+        sleep(2)
+        snap("6 Press and hold", app)
+        XCTAssertTrue(app.descendants(matching: .any)["Move Up"].firstMatch.waitForExistence(timeout: 5), "Press and hold has no Move Up")
+        remote.press(.select); sleep(2)
+        snap("7 Moved", app)
+    }
+    #endif
 
     // REM  CHECK FOR NEW VIDEOS (052), 2026-12-08: the button, the result in words, and the spinner while it runs. Only on the
     // REM  made-up library "Test Mac", whose last check brought 3 videos: on a real one, the button would really ask.
@@ -75,8 +134,7 @@ final class mediaworksUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["From Test Mac"].waitForExistence(timeout: 30), "Needs the made-up library")
         let check = app.buttons["refreshSubscriptions"]
-        app.buttons["streamLibrary"].tap()
-        app.buttons["subscriptions"].tap()
+        app.buttons["Subscriptions"].firstMatch.tap()
         XCTAssertTrue(check.waitForExistence(timeout: 5), "No Check for New Videos on the Subscriptions page")
         XCTAssertEqual(check.label, "Check for New Videos")
         XCTAssertTrue(app.staticTexts["checkResult"].label.hasPrefix("3 new videos"), "The result is not in plain words")
@@ -134,6 +192,7 @@ final class mediaworksUITests: XCTestCase {
     }
     #endif
 
+    #if !os(tvOS)
     // REM  AMBER 001.13 / 002.2, coded 2026-11-07 at his "yes start 001.13": Settings has a Local Network section with a
     // REM  status line and an Access Local Network button, reachable with no eyes (identifiers) and passing Apple's audit.
     // REM  ⚠️ The Simulator never asks for Local Network (only real devices enforce it), so the "off" path can't be shown
@@ -144,17 +203,11 @@ final class mediaworksUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-librarySource", "mac"]   // past the 004.1 setup question
         app.launch()
-        // REM  FIXED 2026-11-07 (his Xcode run on iPhone Duo): tapping buttons["Settings"].firstMatch hit the 12-point
-        // REM  "Settings" page dot at the top and the screen stayed on Media. On iPhone, Settings is page 4 of the
-        // REM  sideways pager (PhonePlayer.swift) — swipe to it the way he does, and wait for its title.
-        let settingsTitle = app.navigationBars["Settings"]
-        var pages = 0
-        // REM  2026-11-07 run 2: app.swipeLeft() (mid-window) moved Media→Library→Theater, then nothing on Theater. A
-        // REM  thumb swipe across the upper third (where the Theater's content sits) tells "swipe dead" from "target small".
-        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.3))
-        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.3))
-        while !settingsTitle.exists && pages < 4 { from.press(forDuration: 0.05, thenDragTo: to); pages += 1; _ = settingsTitle.waitForExistence(timeout: 2) }
-        XCTAssertTrue(settingsTitle.exists, "Swiping left never reached the Settings page")
+        // REM  Settings is the gear on every module since 2026-12-08 (line 003); before, it was the last swiped page.
+        let gear = app.buttons["settingsGear"].firstMatch
+        XCTAssertTrue(gear.waitForExistence(timeout: 30), "No Settings gear")
+        gear.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5), "The gear did not open Settings")
         let button = app.buttons["accessLocalNetwork"]
         var swipes = 0
         while !(button.exists && button.isHittable) && swipes < 8 { app.swipeUp(); swipes += 1 }
@@ -166,12 +219,14 @@ final class mediaworksUITests: XCTestCase {
         do {
             try app.performAccessibilityAudit(for: [.contrast, .elementDetection, .hitRegion, .sufficientElementDescription]) { issue in
                 print("AUDIT [Settings] \(issue.auditType) — \(issue.compactDescription) — \(issue.element?.label ?? "?")")
-                return false
+                // Apple's own glass Done button, black on near-white: the audit misreads the glass (seen 2026-12-08).
+                return issue.auditType == .contrast && issue.element?.label == "Done"
             }
         } catch {
             XCTFail("Accessibility audit failed on Settings: \(error)")
         }
     }
+    #endif
 
     #if os(iOS)
     // REM  AMBER 004.1 — his word 2026-11-06 + his ruling 2026-11-09 "videos i put on my self should play and be copied to the
@@ -224,7 +279,7 @@ final class mediaworksUITests: XCTestCase {
         continueAfterFailure = true
         let app = XCUIApplication()
         app.launch()
-        let status = app.buttons["Status"].firstMatch
+        let status = app.outlines.staticTexts["Status"].firstMatch   // the sidebar, since line 003
         if status.waitForExistence(timeout: 10) { status.click() }
         let number = app.staticTexts["standbyBuildNumber"]
         XCTAssertTrue(number.waitForExistence(timeout: 10), "No build number on the Status page")

@@ -27,10 +27,10 @@ final class PhonePlayer {
     /// The folder or playlist playing (library-relative paths), in its play order — as listed, or shuffled.
     private(set) var order = PlayOrder()
     var fullScreen = false
-    /// Which page shows.
-    var page = PhonePlayer.mediaPage
-    // REM  APPLE MUSIC PAGE — amber E-012.1 (2), his yes 2026-11-14: between Theater and Settings.
-    static let mediaPage = 0, libraryPage = 1, theaterPage = 2, appleMusicPage = 3, settingsPage = 4
+    /// Which module shows (Modules.swift).
+    var module = ModuleStore.shared.shown.first ?? .library
+    /// The Settings sheet, opened by the gear on every module.
+    var showingSettings = false
     let player = AVPlayer()
     /// E-012.1: the muted screensaver behind a song (MusicOverVideo.swift).
     let saver = ScreensaverPlayer()
@@ -56,7 +56,7 @@ final class PhonePlayer {
     func play(_ path: String, in queue: [String]) {
         order.start(path, in: queue, shuffle: PlayModes.shared.shuffle)
         load()
-        page = Self.theaterPage
+        if ModuleStore.shared.isOn(.theater) { module = .theater }
         fullScreen = true
     }
 
@@ -148,96 +148,48 @@ final class PhonePlayer {
     }
 }
 
-// MARK: - The four pages
+// MARK: - The modules
 
-/// Media, Library, Theater and Settings, swiped between (P01). The swipe is off while a video is full screen (P06).
-// REM  MEDIA AND LIBRARY, TWO PAGES — his design, 2026-10-18: "lyceum media and lyceum library? where library is the checkbox
-// REM  and playlist management" → "yes" to Media · Library · Theater · Settings. Media = only what is on THIS phone, for
-// REM  playing. Library = the whole library from the servers: checkboxes, playlists, folder sync switches — shared by every
-// REM  device. (Servers hold the files and the one set of marks; a device holds copies and its own sync choices.)
-// REM  SETTINGS AS THE THIRD PAGE — his words, 2026-10-18: "there are swipe pages already on the main iphone display when
-// REM  first opening the app sheet one is lyceum sheet two is theater add a third sheet for settings". The iPhone had NO way
-// REM  into Settings before this (the gear was only on the Mac's own-library screens).
+/// The iPhone's and iPad's modules in Apple's own tab bar (a sidebar too, on the iPad), and the full-screen player.
+// REM  MEDIA AND LIBRARY, TWO MODULES — his design, 2026-10-18: "lyceum media and lyceum library? where library is the checkbox
+// REM  and playlist management". Media = only what is on THIS device, for playing. Library = the whole library from the
+// REM  servers: checkboxes, playlists, folder sync switches — shared by every device.
+// REM  APPLE'S TAB BAR REPLACES THE SWIPED PAGES AND THEIR DOTS — amber 2026-12-08 line 003, under his line 013: "apple Human
+// REM  Interface Guidelines superceed me so does NO CUSTOM new code for something apple alread provides". The old pager was our
+// REM  own code, and its dots covered the page title (line 040). Settings was its last page; it is the gear now.
 struct PhoneHome: View {
     let library: MacLibrary
     @State private var player = PhonePlayer()
     @State private var remote = TVRemote()
-    /// The last page change went right-to-left (to a higher page) — which way the pages slide.
-    @State private var forward = true
-
-    private func go(to page: Int) {
-        guard (PhonePlayer.mediaPage...PhonePlayer.settingsPage).contains(page), page != player.page else { return }
-        forward = page > player.page
-        withAnimation(.snappy) { player.page = page }
-    }
-
-    private var slide: AnyTransition {
-        .asymmetric(insertion: .move(edge: forward ? .trailing : .leading), removal: .move(edge: forward ? .leading : .trailing))
-    }
+    @State private var modules = ModuleStore.shared
+    /// iPad: Apple's own record of what was hidden and moved in the tab bar and sidebar.
+    @AppStorage("tabCustomization") private var customization: TabViewCustomization
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
     var body: some View {
         @Bindable var player = player
-        // REM  ONE PAGE ON SCREEN AT A TIME; A SIDEWAYS SWIPE SLIDES TO THE OTHER. Tried first, all in the iOS 27 simulator:
-        // REM  TabView(.page) and a GeometryReader pager drew the Library BLANK; a paging ScrollView pushed the big "Lyceum"
-        // REM  title against the left edge. Showing one page whole keeps each page's own normal layout.
-        ZStack {
-            if player.page == PhonePlayer.mediaPage {
-                MacLibraryView(library: library, mediaOnly: true)
-                    .transition(slide)
-            } else if player.page == PhonePlayer.libraryPage {
-                MacLibraryView(library: library)
-                    .transition(slide)
-            } else if player.page == PhonePlayer.theaterPage {
-                // The Theater's remote fills only the top half; this lets a swipe land anywhere on the page. Only here —
-                // a whole-screen contentShape over the Library took its rows' taps again (tested 2026-10-15).
-                TheaterPage()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                    .transition(slide)
-            } else if player.page == PhonePlayer.appleMusicPage {
-                NavigationStack { AppleMusicView().navigationTitle("Apple Music") }
-                    .transition(slide)
-            } else {
-                // The library goes in for Settings' Sync to This Device section.
-                NavigationStack { SettingsView().navigationTitle("Settings") }
-                    .environment(library)
-                    .transition(slide)
+        TabView(selection: $player.module) {
+            ForEach(isPad ? AppModule.allCases : modules.shown) { module in
+                Tab(module.title, systemImage: module.symbol, value: module) {
+                    page(module)
+                }
+                .customizationID(module.rawValue)
             }
         }
-        // The whole screen — without this the ZStack measured zero high, so the swipe had nothing to land on.
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // REM  FIXED 2026-10-15 — his report on build 192: "none of the playlists or folders expand when tapped". The swipe was
-        // REM  a SwiftUI DragGesture over the whole screen; as .simultaneousGesture AND as .gesture it took every tap from the
-        // REM  Library's rows — removing it made them open (testPhoneFolderOpensWhenTapped, run all three ways). UIKit's own
-        // REM  swipe recognizer, told never to cancel or delay touches, leaves the taps alone. (TabView(.page) retried the same
-        // REM  day: still draws the Library blank on iOS 27 — the 10-10 note stands.)
-        .gesture(PageSwipe(direction: .left) { go(to: player.page + 1) })
-        .gesture(PageSwipe(direction: .right) { go(to: player.page - 1) })
-        // REM  THE DOTS ARE AN OVERLAY, NOT A SAFE-AREA BAR: as a bar, its frosted background stretched over the WHOLE screen and
-        // REM  hid the pages — that, not the pagers, was why the Library looked blank in three earlier tries.
-        // Under the clock, so they never cover the "From your Mac" line at the bottom of the Library.
-        .overlay(alignment: .top) {
-            // Which page is showing — tap a dot to go there.
-            // REM  FIXED 2026-11-07 (amber 001.13 robot): Apple's accessibility audit failed all four dots, "Hit area is too
-            // REM  small" — each was a 12-pt button, under Apple's 44-pt minimum. Each dot is now a 44×44 tap target; the
-            // REM  frosted capsule behind them is inset so it still LOOKS as small as before.
-            HStack(spacing: 0) {
-                ForEach([(PhonePlayer.mediaPage, "Media"), (PhonePlayer.libraryPage, "Library"),
-                         (PhonePlayer.theaterPage, "Theater"), (PhonePlayer.appleMusicPage, "Apple Music"),
-                         (PhonePlayer.settingsPage, "Settings")], id: \.0) { page, name in
-                    Button { go(to: page) } label: {
-                        Label(name, systemImage: player.page == page ? "circle.fill" : "circle")
-                            .labelStyle(.iconOnly)
-                            .font(.system(size: 10))
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(name)
-                }
+        .tabViewStyle(.sidebarAdaptable)
+        .tabViewCustomization(isPad ? $customization : nil)
+        // The module on screen was turned off in Settings: go to the first one left.
+        .onChange(of: modules.shown) { _, shown in
+            if !isPad, !shown.contains(player.module), let first = shown.first { player.module = first }
+        }
+        .sheet(isPresented: $player.showingSettings) {
+            NavigationStack {
+                SettingsView()
+                    .navigationTitle("Settings")
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { player.showingSettings = false } } }
             }
-            .padding(.horizontal, 4)
-            .background { Capsule().fill(.bar).padding(.vertical, 10).padding(.horizontal, 6) }
-            .padding(.top, -10)
+            // The library goes in for Settings' Sync to This Device section.
+            .environment(library)
         }
         .environment(player)
         .environment(library)
@@ -252,7 +204,7 @@ struct PhoneHome: View {
             // REM  MW-001: "I chose find your mac and it unintuitively landed here" — land on Settings after that choice.
             if LibrarySource.openSettingsNext {
                 LibrarySource.openSettingsNext = false
-                player.page = PhonePlayer.settingsPage
+                player.showingSettings = true
             }
         }
         .fullScreenCover(isPresented: $player.fullScreen) {
@@ -261,33 +213,36 @@ struct PhoneHome: View {
                 .environment(library)
         }
     }
+
+    @ViewBuilder private func page(_ module: AppModule) -> some View {
+        switch module {
+        case .media: MacLibraryView(library: library, mediaOnly: true)
+        case .library: MacLibraryView(library: library)
+        case .subscriptions: NavigationStack { SubscriptionsList().settingsGear() }
+        case .theater: NavigationStack { TheaterPage().settingsGear() }
+        case .appleMusic: NavigationStack { AppleMusicView().navigationTitle("Apple Music").settingsGear() }
+        }
+    }
 }
 
-/// A sideways swipe that never takes a tap: UIKit's swipe recognizer, recognized alongside the list's own gestures,
-/// with touches neither cancelled nor delayed — so a row's tap still opens it.
-private struct PageSwipe: UIGestureRecognizerRepresentable {
-    let direction: UISwipeGestureRecognizer.Direction
-    let action: () -> Void
+/// The Settings gear at the top of a module. Not shown where there is no PhonePlayer (Only This Device has its own).
+private struct SettingsGear: ViewModifier {
+    @Environment(PhonePlayer.self) private var player: PhonePlayer?
 
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
-
-    func makeUIGestureRecognizer(context: Context) -> UISwipeGestureRecognizer {
-        let swipe = UISwipeGestureRecognizer()
-        swipe.direction = direction
-        swipe.cancelsTouchesInView = false
-        swipe.delaysTouchesBegan = false
-        swipe.delaysTouchesEnded = false
-        swipe.delegate = context.coordinator
-        return swipe
+    func body(content: Content) -> some View {
+        content.toolbar {
+            if let player {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Settings", systemImage: "gearshape") { player.showingSettings = true }
+                        .accessibilityIdentifier("settingsGear")
+                }
+            }
+        }
     }
+}
 
-    func handleUIGestureRecognizerAction(_ recognizer: UISwipeGestureRecognizer, context: Context) {
-        if recognizer.state == .ended { action() }
-    }
-
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
-    }
+extension View {
+    func settingsGear() -> some View { modifier(SettingsGear()) }
 }
 
 /// The Theater page when no video is full screen: what is playing, and a way back into it — and, when an Apple TV

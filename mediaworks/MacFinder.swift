@@ -232,9 +232,14 @@ struct LocalNetworkSection: View {
     var body: some View {
         let state = LocalNetworkState.now
         Section {
-            Label(state.words, systemImage: state.symbol)
+            // REM  FIXED 2026-12-08 (found testing line 003): Apple's audit failed the green words on white for contrast.
+            // REM  The words are the normal text color now; only the checkmark is green.
+            Label {
+                Text(state.words).foregroundStyle(.primary)
+            } icon: {
+                Image(systemName: state.symbol).foregroundStyle(state == .on ? Color.green : Color.secondary)
+            }
                 .font(.lyceumBody.weight(.semibold))
-                .foregroundStyle(state == .on ? Color.green : Color.secondary)
                 .accessibilityIdentifier("localNetworkStatus")
             AccessLocalNetworkButton()
             Text(state.footnote)
