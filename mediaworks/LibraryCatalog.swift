@@ -128,6 +128,7 @@ final class LibraryCatalog {
             let tree = await Task.detached { Self.walk(root, subscriptions: feed) }.value
             guard !Task.isCancelled else { return }
             publish(tree)
+            PodcastKeeper.shared.checkIfDue(folder: feed)
             await readMissingTags(in: tree, under: root, report: report)
             sortOldThumbsUp()
             try? await Task.sleep(for: .seconds(300))
@@ -333,7 +334,7 @@ final class LibraryCatalog {
     // REM  the marks (Marks.json), puts them in the cache, and every device sees them on its next look. Nothing is deleted.
     private func apply(_ request: CacheRequest) {
         guard let path = request.path, !path.isEmpty,
-              ![.get, .file, .setTags, .trash, .getOwn, .takeIn, .renameFolder, .playlistFromFolder, .sendCheck, .sendIn, .sendReplace, .marksPatch, .importRegister, .importList, .importHold, .renameFile, .newFolder, .moveItem, .refreshSubscriptions].contains(request.op) else { return }
+              ![.get, .file, .setTags, .trash, .getOwn, .takeIn, .renameFolder, .playlistFromFolder, .sendCheck, .sendIn, .sendReplace, .marksPatch, .importRegister, .importList, .importHold, .renameFile, .newFolder, .moveItem, .refreshSubscriptions, .addPodcast, .removePodcast].contains(request.op) else { return }
         if request.op == .renamePlaylist {
             // REM  A bad or taken name is refused before anything is recorded.
             guard let newName = request.newName?.trimmingCharacters(in: .whitespaces), Self.validName(newName),
@@ -375,7 +376,7 @@ final class LibraryCatalog {
             saveChanges()
         }
         switch request.op {
-        case .get, .file, .setTags, .trash, .getOwn, .takeIn, .renameFolder, .playlistFromFolder, .sendCheck, .sendIn, .sendReplace, .marksPatch, .importRegister, .importList, .importHold, .renameFile, .newFolder, .moveItem, .setPairing, .refreshSubscriptions: return
+        case .get, .file, .setTags, .trash, .getOwn, .takeIn, .renameFolder, .playlistFromFolder, .sendCheck, .sendIn, .sendReplace, .marksPatch, .importRegister, .importList, .importHold, .renameFile, .newFolder, .moveItem, .setPairing, .refreshSubscriptions, .addPodcast, .removePodcast: return
         case .check: unchecked.remove(path)
         case .uncheck: unchecked.insert(path)
         case .thumbsUp:
@@ -901,6 +902,24 @@ final class LibraryCatalog {
         return nil
     }
 
+    /// Adds or removes a podcast: on this Mac when the subscriptions folder is its own, otherwise on the server that holds it.
+    /// Returns a problem, or nil.
+    func changePodcast(_ op: CacheRequest.Op, _ show: PodcastShow, device: String?) async -> String? {
+        if let folder = SubscriptionKeeper.shared.folder(in: running) {
+            if op == .addPodcast { PodcastKeeper.shared.add(show, folder: folder) } else { PodcastKeeper.shared.remove(show.feed) }
+            if let device { report("\(device) \(op == .addPodcast ? "added" : "removed") the podcast \(show.title)") }
+            republishSubscriptions()
+            return nil
+        }
+        guard let host = snapshot?.subscriptions?.host else { return "No server has a subscriptions folder." }
+        let partner = LibraryPartner.shared
+        guard await partner.ask(CacheRequest(op: op, device: device, picture: try? JSONEncoder().encode(show)), to: host) != nil else {
+            return "\(host) did not respond."
+        }
+        await partner.refresh()
+        return nil
+    }
+
     /// The refresh started, ended or failed — the devices are told without walking the library.
     func republishSubscriptions() { if let lastFound { publish(lastFound) } }
 
@@ -1115,6 +1134,15 @@ final class LibraryCatalog {
             if request.op == .refreshSubscriptions {
                 Task { @MainActor in
                     _ = await refreshSubscriptions(device: request.device)
+                    connection.send(content: Framing.frame(payload), completion: .contentProcessed { _ in connection.cancel() })
+                }
+                return
+            }
+            if request.op == .addPodcast || request.op == .removePodcast {
+                Task { @MainActor in
+                    if let show = request.picture.flatMap({ try? JSONDecoder().decode(PodcastShow.self, from: $0) }) {
+                        _ = await changePodcast(request.op, show, device: request.device)
+                    }
                     connection.send(content: Framing.frame(payload), completion: .contentProcessed { _ in connection.cancel() })
                 }
                 return

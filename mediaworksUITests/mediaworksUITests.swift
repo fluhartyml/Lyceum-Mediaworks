@@ -94,8 +94,60 @@ final class mediaworksUITests: XCTestCase {
     }
     #endif
 
+    // REM  PODCASTS IN SUBSCRIPTIONS (line 004, PodcastsView.swift): find a show by name, add it, remove one. The search is Apple's real
+    // REM  directory, so this needs the internet; the library is the made-up "Test Mac", so nothing is downloaded.
+    #if os(iOS)
+    @MainActor
+    func testPodcastsAreFoundAddedAndRemoved() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-librarySource", "mac"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["From Test Mac"].waitForExistence(timeout: 30), "Needs the made-up library")
+        app.buttons["Subscriptions"].firstMatch.tap()
+        snap("1 Subscriptions", app)
+        app.buttons["podcasts"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Remove Made-Up Show"].waitForExistence(timeout: 5), "The followed show is not listed")
+        snap("2 Podcasts", app)
+        audit("Podcasts", app)   // before the search: a row half under Apple's glass tab bar fails its contrast check
+        app.buttons["Remove Made-Up Show"].tap()
+        XCTAssertTrue(app.staticTexts["No podcasts yet."].waitForExistence(timeout: 5), "Remove did not remove it")
+        let field = app.textFields["podcastName"]
+        field.tap()
+        field.typeText("Radiolab\n")
+        let add = app.buttons["Add Radiolab"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 20), "The search found nothing")
+        snap("3 Found", app)
+        add.tap()
+        XCTAssertTrue(app.buttons["Added Radiolab"].firstMatch.waitForExistence(timeout: 5), "Add did not show at once")
+        snap("4 Added", app)
+    }
+    #endif
+
     // REM  MODULES ON THE APPLE TV (line 003): the tab bar, every tab, then Settings → Modules: one off, one moved by press and hold.
     #if os(tvOS)
+    // Subscriptions → Podcasts with the remote (line 004): the page opens, and Remove can be reached and pressed.
+    @MainActor
+    func testTVPodcasts() throws {
+        let app = XCUIApplication()
+        app.launch()
+        let tabs = app.tabBars.firstMatch, remote = XCUIRemote.shared
+        XCTAssertTrue(tabs.waitForExistence(timeout: 30), "No tab bar")
+        func hasFocus(_ e: XCUIElement) -> Bool { e.exists && e.hasFocus }
+        for _ in 0..<6 where !tabs.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists { remote.press(.up) }
+        for _ in 0..<4 where !hasFocus(tabs.buttons["Subscriptions"]) { remote.press(.right); sleep(1) }
+        remote.press(.down); sleep(1); remote.press(.down); sleep(1)
+        snap("1 Subscriptions", app)
+        remote.press(.select)
+        let remove = app.buttons["Remove Made-Up Show"].firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 5), "Podcasts did not open")
+        snap("2 Podcasts", app)
+        for _ in 0..<6 where !hasFocus(remove) { remote.press(.down); sleep(1) }
+        snap("3 On Remove", app)
+        remote.press(.select)
+        XCTAssertTrue(app.staticTexts["No podcasts yet."].waitForExistence(timeout: 5), "Remove did not remove it")
+        snap("4 Removed", app)
+    }
+
     @MainActor
     func testTVModules() throws {
         let app = XCUIApplication()

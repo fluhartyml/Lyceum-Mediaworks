@@ -7,7 +7,7 @@
 // REM  HIS WORDS, 2026-12-07 (to Grok, relayed in the 1540 note): "i would like to watch them through media works" · "the newly
 // REM  downloaded videos would need to be saved in a playlist so i can watch the plylist and delete the videos manually after
 // REM  playing" · "wonder if we could add a refresh trigger in the media works app".
-// REM  MEDIAWORKS DOWNLOADS NOTHING. Another tool on the serving Mac fills the folder. Mediaworks reads what is there, and
+// REM  MEDIAWORKS DOWNLOADS NO VIDEOS HERE (podcasts it does fetch itself — Podcasts.swift, line 004). Another tool on the serving Mac fills the folder. Mediaworks reads what is there, and
 // REM  Refresh only leaves a small request file for that tool. The folder is chosen in Settings, never built in.
 // REM  THE FOLDER'S LAYOUT:
 // REM    <folder>/YYYY MM DD/<Channel - Title>  the videos, one folder per day since 2026-12-07 (it was one per channel)
@@ -69,6 +69,10 @@ nonisolated struct SubscriptionFeed: Codable, Hashable, Sendable {
     var problem: String?
     /// The server holding the folder, when it is not the Mac that sent this listing.
     var host: String?
+    /// The podcasts followed (Podcasts.swift); nil from a Mac older than them.
+    var podcasts: [PodcastShow]?
+    /// How the last podcast check went, in words.
+    var podcastResult: String?
 
     // REM  SAID PLAINLY (052) — Grok's 0758 note, 2026-12-08, approved by him: "Show plainly when it's done and how many new videos
     // REM  came in (or 'No new videos')." The screen used to show the tool's own line, "2026-12-07 16:24 CT - done - 2 new".
@@ -109,12 +113,22 @@ nonisolated enum SubscriptionFolder {
     static func days(in folder: URL, library: URL) -> [SubscriptionDay] {
         let lists = folder.appending(path: playlists, directoryHint: .isDirectory)
         let files = (try? FileManager.default.contentsOfDirectory(at: lists, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
-        return files.filter { ["m3u", "m3u8"].contains($0.pathExtension.lowercased()) }.compactMap { file in
-            guard let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
-            let paths = entries(text, from: lists, library: library)
-            return paths.isEmpty ? nil : SubscriptionDay(name: file.deletingPathExtension().lastPathComponent, paths: paths)
+        var days: [String: [String]] = [:]
+        // By name, so a day's videos come before its podcasts: "2026 12 08.m3u", then "2026 12 08 Podcasts.m3u".
+        let named = files.filter { ["m3u", "m3u8"].contains($0.pathExtension.lowercased()) }
+            .map { (name: $0.deletingPathExtension().lastPathComponent, file: $0) }.sorted { $0.name < $1.name }
+        for (name, file) in named {
+            guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
+            var day = name
+            if name.hasSuffix(PodcastFolder.listSuffix) {
+                let start = String(name.dropLast(PodcastFolder.listSuffix.count))
+                if SubscriptionDay(name: start, paths: []).date != nil { day = start }
+            }
+            let known = days[day] ?? []
+            days[day] = known + entries(text, from: lists, library: library).filter { !known.contains($0) }
         }
-        .sorted(by: SubscriptionDay.newestFirst)
+        return days.filter { !$0.value.isEmpty }.map { SubscriptionDay(name: $0.key, paths: $0.value) }
+            .sorted(by: SubscriptionDay.newestFirst)
     }
 
     /// A playlist's lines as library paths, each once.
@@ -211,13 +225,22 @@ final class SubscriptionKeeper {
     /// What the devices are told; nil when no folder is chosen.
     func feed(_ days: [SubscriptionDay], library: URL?) -> SubscriptionFeed? {
         guard let folder = folder(in: library) else { return nil }
-        return SubscriptionFeed(days: days, status: SubscriptionFolder.status(in: folder).line, refreshing: refreshing,
-                                canRefresh: SubscriptionFolder.canRefresh(folder), problem: problem)
+        let podcasts = PodcastKeeper.shared
+        return SubscriptionFeed(days: days, status: SubscriptionFolder.status(in: folder).line, refreshing: refreshing ?? podcasts.checking,
+                                canRefresh: SubscriptionFolder.canRefresh(folder) || !podcasts.shows.isEmpty, problem: problem,
+                                podcasts: podcasts.shows, podcastResult: podcasts.result)
     }
 
     /// Asks the downloading tool for a refresh. A second press while one runs changes nothing.
     func refresh(library: URL?) {
-        guard refreshing == nil, let folder = folder(in: library) else { return }
+        guard let folder = folder(in: library) else { return }
+        let podcasts = PodcastKeeper.shared
+        podcasts.check(folder: folder)
+        // With podcasts and no other tool, the podcast check is the whole job.
+        guard refreshing == nil, SubscriptionFolder.canRefresh(folder) || podcasts.shows.isEmpty else {
+            LibraryCatalog.shared.republishSubscriptions()
+            return
+        }
         let before = SubscriptionFolder.status(in: folder)
         do {
             try SubscriptionFolder.ask(folder)
@@ -287,7 +310,7 @@ struct SubscriptionsSettingsSection: View {
             }
             .controlSize(.large)
             .disabled(library.root == nil)
-            .info("A folder inside your library that another tool fills with new videos. Its Playlists folder holds one .m3u list per day, and every device shows those days under Subscriptions, newest first.\n\nCheck for New Videos leaves a request file in the folder's .refresh-requests folder for that tool. Mediaworks downloads nothing itself.\n\nStop Using It only hides Subscriptions; nothing in the folder is touched.")
+            .info("A folder inside your library that another tool fills with new videos. Its Playlists folder holds one .m3u list per day, and every device shows those days under Subscriptions, newest first.\n\nCheck for New Videos leaves a request file in the folder's .refresh-requests folder for that tool. Mediaworks downloads no videos itself.\n\nPodcasts you add under Subscriptions are downloaded by this Mac into the same folder, once an hour while Mediaworks is open.\n\nStop Using It only hides Subscriptions; nothing in the folder is touched.")
             if let problem { Text(problem).foregroundStyle(.secondary) }
         } header: {
             Text("Subscriptions").font(.lyceumHeadline)

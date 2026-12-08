@@ -179,8 +179,9 @@ nonisolated struct CacheRequest: Codable, Sendable, Hashable {
     /// master, with an iPhone as relay (ImportJobs.swift). Only from a device approved in the master's Settings.
     /// `setPairing` (path = "", picture = a JSON MusicPairing) — music over video's tags and pairings, set on a device (E-012.1).
     /// `refreshSubscriptions` — leave a request for the tool that fills the subscriptions folder (Subscriptions.swift).
+    /// `addPodcast` / `removePodcast` (picture = a JSON PodcastShow) — the shows Subscriptions follows (Podcasts.swift).
     /// `marksPatch` (picture = a JSON MarksPatch) — a follower's change to the master's checkmarks and playlists (MasterMarks).
-    enum Op: String, Codable, Sendable { case get, check, uncheck, thumbsUp, thumbsDown, file, setTags, trash, unthumb, renamePlaylist, checkAll, addToPlaylist, removeFromPlaylist, getOwn, takeIn, renameFolder, playlistFromFolder, deletePlaylist, uncheckAll, checkFolder, uncheckFolder, sendCheck, sendIn, sendReplace, marksPatch, importRegister, importList, importHold, renameFile, newFolder, moveItem, setPairing, refreshSubscriptions }
+    enum Op: String, Codable, Sendable { case get, check, uncheck, thumbsUp, thumbsDown, file, setTags, trash, unthumb, renamePlaylist, checkAll, addToPlaylist, removeFromPlaylist, getOwn, takeIn, renameFolder, playlistFromFolder, deletePlaylist, uncheckAll, checkFolder, uncheckFolder, sendCheck, sendIn, sendReplace, marksPatch, importRegister, importList, importHold, renameFile, newFolder, moveItem, setPairing, refreshSubscriptions, addPodcast, removePodcast }
     var op: Op
     /// The file, relative to the library root ("Music Videos/Rock/1990s/Queensryche - Silent Lucidity.mp4").
     var path: String?
@@ -443,6 +444,12 @@ nonisolated extension LibrarySnapshot {
         if request.op == .refreshSubscriptions {
             if copy.subscriptions?.refreshing == nil { copy.subscriptions?.refreshing = .now }
             copy.subscriptions?.problem = nil
+            return copy
+        }
+        if request.op == .addPodcast || request.op == .removePodcast {
+            guard let show = request.picture.flatMap({ try? JSONDecoder().decode(PodcastShow.self, from: $0) }) else { return copy }
+            copy.subscriptions?.podcasts?.removeAll { $0.feed == show.feed }
+            if request.op == .addPodcast { copy.subscriptions?.podcasts?.append(show) }
             return copy
         }
         guard let path = request.path else { return copy }

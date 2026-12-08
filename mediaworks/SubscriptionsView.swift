@@ -27,8 +27,9 @@ private struct RefreshStatus: View {
             Text(problem).foregroundStyle(.secondary)
         } else if !feed.canRefresh {
             Text("Checking is off: the subscriptions folder has no .refresh-requests folder.").foregroundStyle(.secondary)
-        } else if let result = feed.result {
-            Text(result).foregroundStyle(.secondary).accessibilityIdentifier("checkResult")
+        } else {
+            if let result = feed.result { Text(result).foregroundStyle(.secondary).accessibilityIdentifier("checkResult") }
+            if let podcasts = feed.podcastResult { Text(podcasts).foregroundStyle(.secondary) }
         }
     }
 }
@@ -54,6 +55,16 @@ struct SubscriptionsList: View {
                     .disabled(feed.refreshing != nil || !feed.canRefresh)
                     .accessibilityIdentifier("refreshSubscriptions")
                     RefreshStatus(feed: feed)
+                    if let podcasts = feed.podcasts {
+                        NavigationLink { DevicePodcasts().tvFooter() } label: {
+                            HStack {
+                                Label("Podcasts", systemImage: "antenna.radiowaves.left.and.right")
+                                Spacer()
+                                Text("\(podcasts.count)").foregroundStyle(.secondary).monospacedDigit()
+                            }
+                        }
+                        .accessibilityIdentifier("podcasts")
+                    }
                 }
                 Section {
                     if feed.days.isEmpty { Text("No videos yet. New ones show here by day.").foregroundStyle(.secondary) }
@@ -203,6 +214,7 @@ struct MacSubscriptionsView: View {
     @State private var deleting: String?
     @State private var moving: MovingFile?
     @State private var asking = false
+    @State private var showingPodcasts = false
     @State private var problem: String?
 
     private var feed: SubscriptionFeed? { catalog.snapshot?.subscriptions }
@@ -269,7 +281,11 @@ struct MacSubscriptionsView: View {
             }
             .padding(16)
         }
+        .sheet(isPresented: $showingPodcasts) { MacPodcasts() }
         .toolbar {
+            Button { showingPodcasts = true } label: { Label("Podcasts", systemImage: "antenna.radiowaves.left.and.right") }
+                .disabled(feed?.podcasts == nil)
+                .lyceumHelp("Podcasts — find, add and remove shows")
             Button { refresh() } label: { Label("Check for New Videos", systemImage: "arrow.clockwise") }
                 .keyboardShortcut("r", modifiers: .command)
                 .disabled(asking || feed?.refreshing != nil || feed?.canRefresh != true)
