@@ -65,6 +65,52 @@ final class mediaworksUITests: XCTestCase {
                       "Swiping right did not come back to the Library page")
     }
 
+    // REM  HIS TESTFLIGHT FEEDBACK, 2026-12-08, build 312 on the iPhone 16e: "What if i dont want to sync to my phone and only
+    // REM  want to stream to it?" and "Where is delete?". Needs a library in the cache with the folder New Videos › Channel
+    // REM  (a made-up one: this test trashes a file, so it never runs against a real Mac). Skipped without it.
+    #if os(iOS)
+    @MainActor
+    func testPhoneStreamsWithoutSyncAndDeletes() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-librarySource", "mac", "-deviceInstantDelete", "NO"]
+        app.launch()
+        let stream = app.buttons["streamLibrary"]
+        XCTAssertTrue(stream.waitForExistence(timeout: 30), "Lyceum Media has no way to stream")
+        try XCTSkipUnless(app.staticTexts["From Test Mac"].exists, "Only runs on the made-up library")
+        snap("1 Media", app)
+        app.swipeUp()
+        XCTAssertTrue(app.staticTexts["Sync is Off"].waitForExistence(timeout: 3), "The sync line still asks for syncing")
+        snap("2 Media foot", app)
+        app.swipeDown()
+        stream.tap()
+        XCTAssertTrue(app.navigationBars["Lyceum Library"].waitForExistence(timeout: 5), "Stream did not open Lyceum Library")
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "The iPad has its own Move to Trash row")
+        for folder in ["New Videos", "Channel"] {
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", folder)).firstMatch.tap()
+            XCTAssertTrue(app.navigationBars[folder].waitForExistence(timeout: 5))
+        }
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'A Short One'")).firstMatch
+        for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+        row.tap()
+        XCTAssertTrue(app.buttons["Play from Your Mac"].waitForExistence(timeout: 5), "No streaming Play with sync off")
+        let trash = app.buttons["moveToTrash"]
+        for _ in 0..<4 where !trash.isHittable { app.swipeUp() }
+        XCTAssertTrue(trash.isHittable, "No Move to Trash on the iPhone's file page")
+        snap("3 File page", app)
+        trash.tap()
+        let ask = app.alerts.firstMatch
+        XCTAssertTrue(ask.waitForExistence(timeout: 3), "Move to Trash did not ask first")
+        snap("4 Asks first", app)
+        ask.buttons["Cancel"].tap()
+        XCTAssertTrue(trash.waitForExistence(timeout: 3), "Cancel left the file page")
+        trash.tap()
+        ask.buttons["Move to Trash"].tap()
+        XCTAssertTrue(app.navigationBars["Channel"].waitForExistence(timeout: 5), "The page stayed on a file that is gone")
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5), "The trashed file is still listed")
+        snap("5 Gone", app)
+    }
+    #endif
+
     // REM  AMBER 001.13 / 002.2, coded 2026-11-07 at his "yes start 001.13": Settings has a Local Network section with a
     // REM  status line and an Access Local Network button, reachable with no eyes (identifiers) and passing Apple's audit.
     // REM  ⚠️ The Simulator never asks for Local Network (only real devices enforce it), so the "off" path can't be shown

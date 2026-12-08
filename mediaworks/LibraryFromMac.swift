@@ -487,7 +487,9 @@ struct MacLibraryView: View {
                         VStack(spacing: 2) {
                             Text("From \(snapshot.macName)")
                             let server = Self.serverBuild(snapshot)
-                            if !server.isEmpty { Text(server.replacingOccurrences(of: " · build ", with: "Build ")).monospacedDigit() }
+                            // REM  THE SAME BUILD IS SAID ONCE (050) — his screenshot 2026-12-08 had "Build 312 · 61189e4" twice: the server's
+                            // REM  line and this device's. The server's line shows only when the two differ.
+                            if !server.isEmpty, server != " · build \(BuildStamp.number) · \(BuildStamp.commit)" { Text(server.replacingOccurrences(of: " · build ", with: "Build ")).monospacedDigit() }
                             Text(snapshot.made.formatted(date: .abbreviated, time: .shortened)
                                  + (library.fromCloud ? " · from iCloud" : library.heard == nil ? " · saved copy" : ""))
                             if !library.pending.isEmpty {
@@ -551,6 +553,30 @@ struct DeviceSyncSettingsSection: View {
     }
 }
 
+// REM  STREAMING NEEDS NO SYNC, AND THE PAGE SAYS SO (050) — his TestFlight feedback 2026-12-08, build 312 on the iPhone 16e:
+// REM  "What if i dont want to sync to my phone and only want to stream to it?" It always could (PhonePlayer.load streams when
+// REM  there is no copy), but this page only said to turn syncing on.
+/// Lyceum Media's way to the library that streams, shown whether or not anything syncs.
+struct StreamingSection: View {
+    @Environment(PhonePlayer.self) private var phone: PhonePlayer?
+
+    var body: some View {
+        if let phone {
+            Section {
+                Button { phone.page = PhonePlayer.libraryPage } label: {
+                    Label("Stream from Lyceum Library", systemImage: "play.rectangle.on.rectangle")
+                }
+                .accessibilityLabel("Stream Library")
+                .accessibilityIdentifier("streamLibrary")
+            } header: {
+                Text("Streaming").font(.lyceumHeadline)
+            } footer: {
+                Text("Checked media plays straight from your Mac. You don't need to sync.").font(.lyceumBody)
+            }
+        }
+    }
+}
+
 /// The top of Lyceum Media: how syncing stands, and which library folders land in which folder on this device.
 struct SyncSummarySection: View {
     @Environment(MacLibrary.self) private var library
@@ -564,7 +590,7 @@ struct SyncSummarySection: View {
     var body: some View {
         Section {
             Text(sync.mode == .automatic ? "Sync Everything — every media file"
-                 : sync.mode == .manual ? "Sync Only Checked Media" : "Sync is Off — turn it on in Settings")
+                 : sync.mode == .manual ? "Sync Only Checked Media" : "Sync is Off")
             if let progress = sync.progress {
                 Group {
                     Text("\(progress.onDevice.formatted()) / \(progress.total.formatted()) on this \(Self.device) · \(progress.left.formatted()) left to sync")
@@ -637,10 +663,13 @@ private struct CachedFolderList: View {
             // REM  folders are being synced to what folder on the iphone".
             // REM  YOUR OWN VIDEOS at the top of Lyceum Media — amber 004.1, his 2026-11-09 word (MyVideos.swift).
             if isTop, mediaOnly { YourVideosSection() }
+            if isTop, mediaOnly { StreamingSection() }
             if isTop, mediaOnly { SyncSummarySection() }
             if mediaOnly, shownFolders.isEmpty, shownFiles.isEmpty, !(isTop && !MyVideos.shared.videos.isEmpty) {
                 // REM  HIS CATCH, build 243 on the iPad (2026-11-04): "It says 'on this iPhone' i am on an ipad." Name the device it runs on.
-                Text(isTop ? "Nothing is on this \(SyncSummarySection.device) yet. Turn on syncing in Settings, or switch on Sync to This Device for a folder in Lyceum Library."
+                Text(isTop ? (library.sync.mode == .off
+                              ? "Nothing is copied to this \(SyncSummarySection.device). To keep copies for when your Mac is out of reach, turn on syncing in Settings."
+                              : "Nothing is on this \(SyncSummarySection.device) yet. Choose what to copy with Sync to This Device, on each folder in Lyceum Library.")
                            : "Nothing in this folder is on this \(SyncSummarySection.device).")
                     .foregroundStyle(.secondary)
             }
@@ -1346,9 +1375,9 @@ private struct CachedFileView: View {
     @Environment(PhonePlayer.self) private var phone: PhonePlayer?
     @Environment(TVRemote.self) private var remote: TVRemote?
     #endif
+    @Environment(\.dismiss) private var dismiss
     #if os(tvOS)
     @Environment(TVTheater.self) private var theater
-    @Environment(\.dismiss) private var dismiss
     @State private var tvEditing = false
     #endif
     #if os(iOS)
@@ -1545,7 +1574,12 @@ private struct CachedFileView: View {
         else { dismiss() }
     }
     #else
-    private func trash() { library.send(CacheRequest(op: .trash, path: current)) }
+    // REM  The page closes: its file has left the library (051). Before, the iPad stayed on a file that was gone.
+    private func trash() {
+        stopPreview()
+        library.send(CacheRequest(op: .trash, path: current))
+        dismiss()
+    }
     #endif
 
     private func askOrTrash() { if instantDelete { trash() } else { confirmTrash = true } }
@@ -1629,6 +1663,13 @@ private struct CachedFileView: View {
                     #if os(iOS)
                     if !MyVideos.isOwn(current) {
                         Button { moving = true } label: { Label("Move to Folder…", systemImage: "folder") }.buttonStyle(.bordered)
+                        // REM  MOVE TO TRASH ON THE iPHONE (051) — his TestFlight feedback 2026-12-08, build 312: "Where is delete?"
+                        // REM  Only the iPad (above, beside Edit Tags) and the Apple TV had it. Same question, same Instant Delete.
+                        if !Self.isPad {
+                            Button(role: .destructive) { askOrTrash() } label: { Label("Move to Trash", systemImage: "trash") }
+                                .buttonStyle(.bordered)
+                                .accessibilityIdentifier("moveToTrash")
+                        }
                     }
                     #endif
                     #endif
