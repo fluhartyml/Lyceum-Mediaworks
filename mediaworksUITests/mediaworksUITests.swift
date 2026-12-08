@@ -217,6 +217,30 @@ final class mediaworksUITests: XCTestCase {
     }
     #endif
 
+    // REM  THE TOP SHELF (line 014, TopShelfFeed.swift): the home screen, for a look at the shelf above Mediaworks' icon.
+    #if os(tvOS)
+    @MainActor
+    func testTVTopShelfScreens() throws {
+        let app = XCUIApplication(), remote = XCUIRemote.shared
+        app.launchArguments += ["-iconBadgeAsked", "YES"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 30))
+        sleep(8)
+        remote.press(.home)
+        // SHELF_WAIT: time to restart the simulator's home screen (HeadBoard) from the Mac, so it reads the new shelf now and not in minutes.
+        sleep(ProcessInfo.processInfo.environment["SHELF_WAIT"].flatMap { UInt32($0) } ?? 3)
+        XCUIApplication(bundleIdentifier: "com.apple.HeadBoard").activate()   // the home screen; without it a press reopens Mediaworks
+        // Settings is first on the simulator's top row; Mediaworks is a few to the right. Each stop shows that app's shelf.
+        for i in 0..<5 {
+            sleep(4)
+            let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = "\(i + 1) Home"; a.lifetime = .keepAlways; add(a)
+            remote.press(.right)
+        }
+        app.activate()
+        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 20), "It did not come back")
+    }
+    #endif
+
     // REM  PLAY ON (line 011): this iPhone test and testTVAllowsAndPlays run at the same time, on two simulators. PLAY_ON names the
     // REM  simulator's Apple TV; without it both are skipped, so a run can never pick a real Apple TV on the network.
     #if os(iOS)

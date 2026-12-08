@@ -13,6 +13,9 @@ import SwiftUI
 struct mediaworksTVApp: App {
     var body: some Scene {
         WindowGroup { TVHome() }
+        // Line 014: the Top Shelf's New Today row, when tvOS lets Mediaworks look while it is closed (TopShelfFeed.swift).
+        // REM  It must be HERE, on the TV's own App: asking for a look that no scene handles crashes (seen in the simulator 2026-12-08).
+        .backgroundTask(.appRefresh(TopShelfFeed.task)) { await TopShelfFeed.backgroundLook() }
     }
 }
 #else

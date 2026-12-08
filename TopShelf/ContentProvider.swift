@@ -2,7 +2,7 @@
 //  ContentProvider.swift
 //  Mediaworks Top Shelf
 //
-//  The row above Mediaworks' icon on the Apple TV home screen: Continue Watching, with a progress bar on each title.
+//  The row above Mediaworks' icon on the Apple TV home screen: New Today, and Continue Watching with a progress bar on each title.
 //
 // REM  AMBER A-042, his yes 2026-11-13 ("yes add both"). This extension is its own small program: it can't reach the
 // REM  Mac or the app's settings, so it only reads what the app left in the App Group's shared folder
@@ -22,17 +22,35 @@ struct ShelfItem: Codable {
     var image: String?
 }
 
+/// The New Today row and its day (TopShelfToday in TopShelfFeed.swift).
+struct ShelfToday: Codable {
+    var day: String
+    var items: [ShelfItem]
+}
+
 final class ContentProvider: TVTopShelfContentProvider {
     static let appGroup = "group.com.lyceum.mediaworks"
 
     override func loadTopShelfContent(completionHandler: @escaping (TVTopShelfContent?) -> Void) {
         guard let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Self.appGroup)?
-                .appendingPathComponent("TopShelf", isDirectory: true),
-              let data = try? Data(contentsOf: folder.appendingPathComponent("feed.json")),
-              let feed = try? JSONDecoder().decode([ShelfItem].self, from: data), !feed.isEmpty else {
+                .appendingPathComponent("TopShelf", isDirectory: true) else {
             completionHandler(nil)
             return
         }
+        func read<T: Decodable>(_ type: T.Type, _ name: String) -> T? {
+            (try? Data(contentsOf: folder.appendingPathComponent(name))).flatMap { try? JSONDecoder().decode(type, from: $0) }
+        }
+        // Line 014: yesterday's list is not New Today, even if Mediaworks has not been opened since.
+        let day = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: .now)
+        let name = String(format: "%04d %02d %02d", day.year ?? 0, day.month ?? 0, day.day ?? 0)
+        let today = read(ShelfToday.self, "today.json").flatMap { $0.day == name ? $0.items : nil } ?? []
+        let rows = [Self.row("New Today", today, folder), Self.row("Continue Watching", read([ShelfItem].self, "feed.json") ?? [], folder)]
+            .compactMap { $0 }
+        completionHandler(rows.isEmpty ? nil : TVTopShelfSectionedContent(sections: rows))
+    }
+
+    private static func row(_ title: String, _ feed: [ShelfItem], _ folder: URL) -> TVTopShelfItemCollection<TVTopShelfSectionedItem>? {
+        guard !feed.isEmpty else { return nil }
         let items = feed.map { entry -> TVTopShelfSectionedItem in
             let item = TVTopShelfSectionedItem(identifier: entry.path)
             item.title = entry.title
@@ -43,14 +61,14 @@ final class ContentProvider: TVTopShelfContentProvider {
                 item.setImageURL(picture, for: .screenScale2x)
             }
             // REM  The progress bar: how far in the stop point is. Left off when the length isn't known.
-            if let length = entry.length, length > 0 { item.playbackProgress = min(1, max(0, entry.seconds / length)) }
+            if let length = entry.length, length > 0, entry.seconds > 0 { item.playbackProgress = min(1, max(0, entry.seconds / length)) }
             if let open = Self.link(entry.path, play: false) { item.displayAction = TVTopShelfAction(url: open) }
             if let play = Self.link(entry.path, play: true) { item.playAction = TVTopShelfAction(url: play) }
             return item
         }
         let row = TVTopShelfItemCollection(items: items)
-        row.title = "Continue Watching"
-        completionHandler(TVTopShelfSectionedContent(sections: [row]))
+        row.title = title
+        return row
     }
 
     /// mediaworks://open?path=…(&play=1) — read by the app's TopShelfFeed.path(from:).

@@ -16,21 +16,30 @@
 // REM    reach, the small row icon from the cache. Kept by a hash of the path, fetched once.
 // REM  · OPENING: a title on the shelf opens mediaworks://open?path=…; Play on the remote opens …&play=1. Either way the
 // REM    title plays from its stop point, with the rest of Continue Watching queued after it.
+// REM  NEW TODAY — amber 2026-12-08 line 014: today's subscription videos not started yet, in a row of their own (today.json). Its day
+// REM  goes with it, so the extension drops yesterday's row by itself. A pick there plays on through today's list.
 
 import Foundation
 import CryptoKit
 #if os(tvOS)
+import BackgroundTasks
 import TVServices
 #endif
 
 /// One title on the shelf — the same shape is read by the extension (its copy lives in ContentProvider.swift).
-nonisolated struct TopShelfItem: Codable, Sendable {
+nonisolated struct TopShelfItem: Codable, Sendable, Equatable {
     var path: String
     var title: String
     var seconds: Double
     var length: Double?
     /// The picture's file name in the shared folder, if one was saved.
     var image: String?
+}
+
+/// The New Today row, and the day it is for ("2026 12 08").
+nonisolated struct TopShelfToday: Codable, Sendable, Equatable {
+    var day: String
+    var items: [TopShelfItem]
 }
 
 enum TopShelfFeed {
@@ -57,38 +66,108 @@ enum TopShelfFeed {
         SHA256.hash(data: Data(path.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined() + ".img"
     }
 
+    /// Today's subscription videos not started yet, in the order the day plays — nil when the newest day is not today.
+    static func newToday(_ snapshot: LibrarySnapshot, newestFirst: Bool, now: Date = .now, isNew: (String) -> Bool) -> TopShelfToday? {
+        guard let feed = snapshot.subscriptions,
+              let day = feed.days.first(where: { $0.date.map { Calendar.current.isDate($0, inSameDayAs: now) } ?? false }) else { return nil }
+        let items = feed.paths(day, newestFirst: newestFirst).compactMap { path -> TopShelfItem? in
+            guard let file = snapshot.file(at: path), file.isVideo, file.isChecked, isNew(path) else { return nil }
+            return TopShelfItem(path: path, title: snapshot.shelfTitle(file), seconds: 0, length: file.info?.length, image: nil)
+        }
+        return items.isEmpty ? nil : TopShelfToday(day: day.name, items: Array(items.prefix(count)))
+    }
+
     #if os(tvOS)
-    /// Rewrites the shelf from the stop points. Cheap when nothing changed; pictures are fetched once each.
+    /// What New Today holds now, for this TV's marks and order.
     @MainActor
-    static func refresh(_ library: MacLibrary) async {
-        guard let folder, let snapshot = library.snapshot else { return }
+    static func newToday(_ snapshot: LibrarySnapshot) -> TopShelfToday? {
+        newToday(snapshot, newestFirst: UserDefaults.standard.bool(forKey: SubscriptionOrder.key)) {
+            PlayedMarks.shared.state($0, length: nil) == .new
+        }
+    }
+
+    @MainActor private static var running = false
+    @MainActor private static var waiting: LibrarySnapshot?
+
+    /// Rewrites the shelf from the library, the stop points and the marks. Cheap when nothing changed; pictures are fetched once
+    /// each. One at a time: a call made meanwhile runs after, so one never clears away a picture the other just saved.
+    @MainActor
+    static func refresh(_ snapshot: LibrarySnapshot?) async {
+        guard let snapshot else { return }
+        guard !running else { waiting = snapshot; return }
+        running = true
+        await write(snapshot)
+        running = false
+        if let next = waiting { waiting = nil; await refresh(next) }
+    }
+
+    @MainActor
+    private static func write(_ snapshot: LibrarySnapshot) async {
+        guard let folder else { return }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        func picture(_ path: String) async -> String? {
+            let name = pictureName(path), picture = folder.appendingPathComponent(name)
+            if !FileManager.default.fileExists(atPath: picture.path),
+               let data = await MacLibrary.artwork(path) ?? snapshot.file(at: path)?.info?.thumbnail {
+                try? data.write(to: picture, options: .atomic)
+            }
+            return FileManager.default.fileExists(atPath: picture.path) ? name : nil
+        }
         var items: [TopShelfItem] = []
         for entry in PlayPositions.shared.recent() where entry.seconds > 0 {
             guard let file = snapshot.file(at: entry.path), file.isVideo else { continue }
-            let name = pictureName(entry.path)
-            let picture = folder.appendingPathComponent(name)
-            if !FileManager.default.fileExists(atPath: picture.path),
-               let data = await MacLibrary.artwork(entry.path) ?? file.info?.thumbnail {
-                try? data.write(to: picture, options: .atomic)
-            }
-            items.append(TopShelfItem(path: entry.path,
-                                      title: file.info?.title ?? (file.name as NSString).deletingPathExtension,
-                                      seconds: entry.seconds,
-                                      length: file.info?.length,
-                                      image: FileManager.default.fileExists(atPath: picture.path) ? name : nil))
+            items.append(TopShelfItem(path: entry.path, title: snapshot.shelfTitle(file), seconds: entry.seconds,
+                                      length: file.info?.length, image: await picture(entry.path)))
             if items.count == count { break }
         }
-        let feed = folder.appendingPathComponent("feed.json")
-        guard let data = try? JSONEncoder().encode(items), data != (try? Data(contentsOf: feed)) else { return }
-        try? data.write(to: feed, options: .atomic)
+        var today = newToday(snapshot)
+        if var row = today {
+            for i in row.items.indices { row.items[i].image = await picture(row.items[i].path) }
+            today = row
+        }
+
+        func save(_ data: Data?, _ name: String) -> Bool {
+            let file = folder.appendingPathComponent(name)
+            guard let data, data != (try? Data(contentsOf: file)) else { return false }
+            return (try? data.write(to: file, options: .atomic)) != nil
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let a = save(try? encoder.encode(items), "feed.json")
+        let b = save(try? encoder.encode(today ?? TopShelfToday(day: "", items: [])), "today.json")
+        guard a || b else { return }
         // REM  Pictures for titles that left the shelf go too, so the shared folder doesn't grow forever.
-        let keep = Set(items.compactMap(\.image))
+        let keep = Set((items + (today?.items ?? [])).compactMap(\.image))
         for old in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         where old.hasSuffix(".img") && !keep.contains(old) {
             try? FileManager.default.removeItem(at: folder.appendingPathComponent(old))
         }
         TVTopShelfContentProvider.topShelfContentDidChange()
     }
+
+    // MARK: While Mediaworks is closed
+
+    // REM  WORTH TRYING, NOT A PROMISE (his lock on line 014): tvOS decides if and when this runs.
+    static let task = "com.lyceum.mediaworks.shelf"
+
+    /// Asks tvOS for a look at the library in about an hour.
+    static func askForLater() {
+        let request = BGAppRefreshTaskRequest(identifier: task)
+        request.earliestBeginDate = .now + 3600
+        try? BGTaskScheduler.shared.submit(request)
+    }
+
+    @MainActor
+    static func backgroundLook() async {
+        askForLater()
+        guard let data = await MacLibrary.ask(CacheRequest(op: .get)),
+              let fresh = try? LibraryCache.decoder.decode(LibrarySnapshot.self, from: data) else { return }
+        try? data.write(to: LibraryCache.fileURL, options: .atomic)
+        await refresh(fresh)
+    }
     #endif
+}
+
+nonisolated extension LibrarySnapshot {
+    fileprivate func shelfTitle(_ file: CachedFile) -> String { file.info?.title ?? (file.name as NSString).deletingPathExtension }
 }

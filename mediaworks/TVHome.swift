@@ -40,7 +40,11 @@ struct TVHome: View {
     private func openFromShelf() {
         guard let path = shelfPick, library.snapshot?.file(at: path) != nil else { return }
         shelfPick = nil
-        let queue = library.playable(PlayPositions.shared.recent().filter { $0.seconds > 0 }.map(\.path))
+        var queue = library.playable(PlayPositions.shared.recent().filter { $0.seconds > 0 }.map(\.path))
+        // Line 014: a New Today pick goes on through its day.
+        if !queue.contains(path), let feed = library.snapshot?.subscriptions, let day = feed.days.first(where: { $0.paths.contains(path) }) {
+            queue = library.playable(feed.paths(day, newestFirst: UserDefaults.standard.bool(forKey: SubscriptionOrder.key)))
+        }
         theater.play(path, in: queue.contains(path) ? queue : [path])
     }
 
@@ -82,9 +86,14 @@ struct TVHome: View {
         // REM  TOP SHELF (amber A-042, TopShelfFeed.swift): the shelf is rewritten whenever the stop points may have moved —
         // REM  on launch, when the player closes, and when you leave the app. A title picked on the shelf plays from its
         // REM  stop point; if the library isn't loaded yet it waits for it.
-        .task { await TopShelfFeed.refresh(library) }
-        .onChange(of: theater.presented) { if !theater.presented { Task { await TopShelfFeed.refresh(library) } } }
-        .onChange(of: scenePhase) { if scenePhase != .active { Task { await TopShelfFeed.refresh(library) } } }
+        .task { await TopShelfFeed.refresh(library.snapshot) }
+        // Line 014: New Today, as videos arrive and as they are watched.
+        .onChange(of: library.snapshot.flatMap { TopShelfFeed.newToday($0) }) { Task { await TopShelfFeed.refresh(library.snapshot) } }
+        .onChange(of: theater.presented) { if !theater.presented { Task { await TopShelfFeed.refresh(library.snapshot) } } }
+        .onChange(of: scenePhase) {
+            if scenePhase != .active { Task { await TopShelfFeed.refresh(library.snapshot) } }
+            if scenePhase == .background { TopShelfFeed.askForLater() }
+        }
         .onChange(of: library.snapshot == nil) { openFromShelf() }
         .onOpenURL { url in
             shelfPick = TopShelfFeed.path(from: url)?.path
