@@ -44,32 +44,6 @@ struct TVHome: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // REM  NOW PLAYING — so the TV works on its own with just the Siri Remote: back out of a video to browse, and
-            // REM  this row takes you straight back to it (his "make sure the apple tv works stand alone", 2026-10-10).
-            if let path = theater.current, !theater.presented {
-                let file = library.snapshot?.file(at: path)
-                Button {
-                    theater.presented = true
-                    theater.player.play()
-                } label: {
-                    Label("Now Playing — \(file?.info?.title ?? (path as NSString).lastPathComponent)", systemImage: "play.rectangle.fill")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                // REM  PLAYER CONTROLS ON A LONG PRESS — his ask, 2026-10-28: "long pressing on it i would like to see play
-                // REM  pause stop next previous media file". Click still goes back to the video; Stop also hides this row.
-                .contextMenu {
-                    Button {
-                        if theater.playing { theater.player.pause() } else { theater.player.play() }
-                    } label: {
-                        Label(theater.playing ? "Pause" : "Play", systemImage: theater.playing ? "pause.fill" : "play.fill")
-                    }
-                    Button { theater.stop() } label: { Label("Stop", systemImage: "stop.fill") }
-                    Button { theater.next() } label: { Label("Next", systemImage: "forward.end.fill") }
-                    Button { theater.previous() } label: { Label("Previous", systemImage: "backward.end.fill") }
-                }
-                .padding(.horizontal, 80)
-                .padding(.top, 30)
-            }
             // REM  SETTINGS and INFO — his ask, 2026-10-10: "add a settings sheet and an info sheet that has our standard
             // REM  contact / feedback and links and atteributes". INSIDE EACH PAGE since 2026-10-28, his catch: "if my focus
             // REM  goes on settings and i press the < back on my remote it backs out of the media works app where i was
@@ -115,10 +89,36 @@ struct TVHome: View {
 /// The Settings and Info buttons at the foot of a page — inside its NavigationStack page, so Back pops the page.
 struct TVFooter: ViewModifier {
     @Environment(TVSheets.self) private var sheets
+    @Environment(TVTheater.self) private var theater
 
     func body(content: Content) -> some View {
         content.safeAreaInset(edge: .bottom, spacing: 0) {
             HStack(spacing: 40) {
+                // REM  NOW PLAYING — so the TV works on its own with just the Siri Remote: back out of a video to browse, and
+                // REM  this takes you straight back to it (his "make sure the apple tv works stand alone", 2026-10-10).
+                // REM  HERE, NOT A ROW ABOVE THE LIST — his report 2026-12-07 (relayed by Grok): scrolling up past the list landed on
+                // REM  it, and Back there left the app. Above the list it was outside the NavigationStack; down here it is inside
+                // REM  the page, like Settings, so Back goes back a page and scrolling up stops at the top of the list.
+                if theater.current != nil, !theater.presented {
+                    Button {
+                        theater.presented = true
+                        theater.player.play()
+                    } label: {
+                        Label("Now Playing", systemImage: "play.rectangle.fill")
+                    }
+                    // REM  PLAYER CONTROLS ON A LONG PRESS — his ask, 2026-10-28: "long pressing on it i would like to see play
+                    // REM  pause stop next previous media file". Click still goes back to the video; Stop also hides this button.
+                    .contextMenu {
+                        Button {
+                            if theater.playing { theater.player.pause() } else { theater.player.play() }
+                        } label: {
+                            Label(theater.playing ? "Pause" : "Play", systemImage: theater.playing ? "pause.fill" : "play.fill")
+                        }
+                        Button { theater.stop() } label: { Label("Stop", systemImage: "stop.fill") }
+                        Button { theater.next() } label: { Label("Next", systemImage: "forward.end.fill") }
+                        Button { theater.previous() } label: { Label("Previous", systemImage: "backward.end.fill") }
+                    }
+                }
                 Button { sheets.appleMusic = true } label: { Label("Apple Music", systemImage: "music.note.tv") }
                 Button { sheets.settings = true } label: { Label("Settings", systemImage: "gearshape") }
                 Button { sheets.info = true } label: { Label("Info", systemImage: "info.circle") }
