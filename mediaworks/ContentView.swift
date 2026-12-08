@@ -37,6 +37,30 @@ struct ContentView: View {
     @AppStorage(MacModules.key) private var customization: TabViewCustomization
     #endif
 
+    #if os(macOS)
+    /// Line 015: the Continue Watching row above the Mac's library, when there is something in it.
+    private func withContinueWatching(@ViewBuilder _ view: () -> some View) -> some View {
+        let snapshot = LibraryCatalog.shared.snapshot
+        return VStack(spacing: 0) {
+            if !ContinueWatching.shared.paths(in: snapshot).isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Continue Watching").font(.lyceumHeadline)
+                    ContinueWatchingRow(snapshot: snapshot) { path, _ in
+                        library.nowPlaying = LyceumPlace.url(path)
+                        library.mode = .theater
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .clipped()
+                Divider()
+            }
+            view()
+        }
+    }
+    #endif
+
     var body: some View {
         Group {
             #if !os(macOS)
@@ -67,14 +91,14 @@ struct ContentView: View {
             #endif
             #else
             if let root = library.root {
-                modules { libraryView(root: root) } commander: { CommanderView(root: root.url) }
+                modules { withContinueWatching { libraryView(root: root) } } commander: { CommanderView(root: root.url) }
             } else if library.needsWriteAccess {
                 OnboardingView()
             } else if !LibraryPartner.shared.servers.isEmpty || !setupOpen {
                 // REM  N20 — a Mac with no library folder of its own: the hybrid library from the servers.
                 // REM  THE SAME THREE TABS ON EVERY MAC — his word, 2026-10-17: "it should also list the tabs library commander
                 // REM  and theater. on all servers and clients". Commander starts in the Lyceum (LyceumPlace.swift).
-                modules { HybridLibraryView() } commander: { CommanderView(root: LyceumPlace.root) }
+                modules { withContinueWatching { HybridLibraryView() } } commander: { CommanderView(root: LyceumPlace.root) }
             } else {
                 // REM  N20 — "the choose library folder to be choose media works machines". Shown whenever this Mac has no
                 // REM  folder of its own AND no servers ticked — and only on the first launch (setupOpen, above).

@@ -40,7 +40,7 @@ struct TVHome: View {
     private func openFromShelf() {
         guard let path = shelfPick, library.snapshot?.file(at: path) != nil else { return }
         shelfPick = nil
-        var queue = library.playable(PlayPositions.shared.recent().filter { $0.seconds > 0 }.map(\.path))
+        var queue = ContinueWatching.shared.paths(in: library.snapshot)
         // Line 014: a New Today pick goes on through its day.
         if !queue.contains(path), let feed = library.snapshot?.subscriptions, let day = feed.days.first(where: { $0.paths.contains(path) }) {
             queue = library.playable(feed.paths(day, newestFirst: UserDefaults.standard.bool(forKey: SubscriptionOrder.key)))
@@ -88,6 +88,7 @@ struct TVHome: View {
         // REM  stop point; if the library isn't loaded yet it waits for it.
         .task { await TopShelfFeed.refresh(library.snapshot) }
         // Line 014: New Today, as videos arrive and as they are watched.
+        .onChange(of: ContinueWatching.shared.paths(in: library.snapshot)) { Task { await TopShelfFeed.refresh(library.snapshot) } }
         .onChange(of: library.snapshot.flatMap { TopShelfFeed.newToday($0) }) { Task { await TopShelfFeed.refresh(library.snapshot) } }
         .onChange(of: theater.presented) { if !theater.presented { Task { await TopShelfFeed.refresh(library.snapshot) } } }
         .onChange(of: scenePhase) {

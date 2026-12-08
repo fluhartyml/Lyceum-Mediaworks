@@ -30,7 +30,7 @@ final class PlayPositions {
     /// every watchlist (amber A-041).
     var onFinished: ((String) -> Void)?
 
-    struct Mark: Codable, Sendable {
+    nonisolated struct Mark: Codable, Sendable, Equatable {
         var seconds: Double
         var when: Date
     }
@@ -63,6 +63,16 @@ final class PlayPositions {
 
     /// This device's mark for `key`, in seconds — no waiting on iCloud.
     func local(_ key: String) -> Double { marks[key]?.seconds ?? 0 }
+    func place(_ key: String) -> Mark? { marks[key] }
+
+    /// Takes in iCloud's newer stopping points for these files, and another device's reset. True when one changed.
+    func sync(_ keys: [String]) async -> Bool {
+        guard !keys.isEmpty, let found = await PositionCloud.fetchAll(keys + [Self.cloudResetKey]) else { return false }
+        let before = keys.map { marks[$0] }
+        adopt(cloudReset: found[Self.cloudResetKey])
+        for key in keys { if let mark = found[key] { _ = adopt(key, mark) } }
+        return before != keys.map { marks[$0] }
+    }
 
     // REM  RECENTLY VIEWED — amber A-040, "a 'Recently viewed' row that resumes where you stopped" (FilmNoir, IMG_0798); the
     // REM  sheet's standing word 2026-11-06, "the rest are yes … please use it as a roadmap to code". Built 2026-11-09.
@@ -92,14 +102,15 @@ final class PlayPositions {
         all[key] = .now
         if all.count > 200 { for old in all.sorted(by: { $0.value < $1.value }).prefix(all.count - 200) { all[old.key] = nil } }
         UserDefaults.standard.set(all, forKey: Self.touchedKey)
+        ContinueWatching.shared.opened(key)
     }
 
     func recent(limit: Int = 200) -> [(path: String, seconds: Double, when: Date)] {
         let hidden = Self.hiddenFromRecent
+        // REM  ONLY WHAT THIS DEVICE PLAYED. Every stopping point used to be added too, which let in screensavers from behind songs and,
+        // REM  once the points synced (lines 007 and 015), videos from other devices. Fixed 2026-12-08.
         var latest: [String: Date] = Self.touched
-        for (key, mark) in marks where Self.isSynced(key) && mark.seconds > 0 {
-            latest[key] = max(latest[key] ?? .distantPast, mark.when)
-        }
+        for (key, when) in latest { if let mark = marks[key], mark.seconds > 0 { latest[key] = max(when, mark.when) } }
         return latest.filter { key, when in hidden[key].map { when > $0 } ?? true }
             .sorted { $0.value > $1.value }
             .prefix(limit)
@@ -146,6 +157,7 @@ final class PlayPositions {
         sent = [:]
         UserDefaults.standard.set(now, forKey: Self.resetKey)
         save(force: true)
+        ContinueWatching.shared.placesChanged()
         Task { await PositionCloud.store(Self.cloudResetKey, Mark(seconds: 0, when: now)) }
     }
 
@@ -199,7 +211,7 @@ final class PlayPositions {
         if !now, let old = marks[key], abs(old.seconds - mark.seconds) < 1 { return }
         marks[key] = mark
         save(force: now)
-        if now { PlayedMarks.shared.placesChanged() }
+        if now { PlayedMarks.shared.placesChanged(); ContinueWatching.shared.placesChanged() }
         guard Self.isSynced(key) else { return }
         if !now, let last = sent[key], Date.now.timeIntervalSince(last) < Self.cloudEvery { return }
         sent[key] = .now
@@ -211,6 +223,7 @@ final class PlayPositions {
         let local = marks.removeValue(forKey: old)
         if let local { marks[new] = local; save(force: true) }
         guard Self.isSynced(old), Self.isSynced(new) else { return }
+        ContinueWatching.shared.moved(from: old, to: new)
         Task {
             guard let mark = await PositionCloud.fetch(old) ?? local else { return }
             await PositionCloud.store(new, mark)
@@ -347,12 +360,22 @@ nonisolated enum PositionCloud {
     }
 
     /// Saves the mark. Errors — no iCloud account, offline — are dropped; this device's own mark still stands.
-    static func store(_ key: String, _ mark: PlayPositions.Mark) async {
+    static func store(_ key: String, _ mark: PlayPositions.Mark, path: String? = nil) async {
         let record = CKRecord(recordType: "PlayPosition", recordID: id(key))
-        record.encryptedValues["path"] = key
+        record.encryptedValues["path"] = path ?? key
         record.encryptedValues["seconds"] = mark.seconds
         record.encryptedValues["when"] = mark.when
         _ = try? await database.modifyRecords(saving: [record], deleting: [], savePolicy: .allKeys)
+    }
+
+    /// A reserved record's words (ContinueWatching.swift) — "" when there is no such record, nil when iCloud could not be asked.
+    static func fetchText(_ key: String) async -> String? {
+        do { return try await database.record(for: id(key)).encryptedValues["path"] as? String ?? "" }
+        catch { return (error as? CKError)?.code == .unknownItem ? "" : nil }
+    }
+
+    static func storeText(_ key: String, _ text: String) async {
+        await store(key, PlayPositions.Mark(seconds: 0, when: .now), path: text)
     }
 
     static func remove(_ key: String) async {

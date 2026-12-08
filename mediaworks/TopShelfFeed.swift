@@ -7,6 +7,7 @@
 // REM  AMBER A-042, his yes 2026-11-13 ("yes add both" — the Top Shelf extension target and the App Group):
 // REM  "'Continue watching' on the Apple TV Top Shelf: the row above Mediaworks' icon on the home screen shows what you
 // REM  were watching, with a progress bar on each title, from the stop points Mediaworks already saves."
+// REM  · SINCE LINE 015 the list is ContinueWatching.paths: videos stopped partway on ANY device. Until then:
 // REM  · THE LIST is PlayPositions.recent() — the same stop points Recently Viewed uses (A-040) — videos stopped partway
 // REM    only (a song or a finished title has nothing to continue). Newest first, at most `count`.
 // REM  · THE HAND-OFF: the extension is its own small program and can't see the app's settings, so this writes a small
@@ -114,11 +115,10 @@ enum TopShelfFeed {
             return FileManager.default.fileExists(atPath: picture.path) ? name : nil
         }
         var items: [TopShelfItem] = []
-        for entry in PlayPositions.shared.recent() where entry.seconds > 0 {
-            guard let file = snapshot.file(at: entry.path), file.isVideo else { continue }
-            items.append(TopShelfItem(path: entry.path, title: snapshot.shelfTitle(file), seconds: entry.seconds,
-                                      length: file.info?.length, image: await picture(entry.path)))
-            if items.count == count { break }
+        for path in ContinueWatching.shared.paths(in: snapshot).prefix(count) {
+            guard let file = snapshot.file(at: path) else { continue }
+            items.append(TopShelfItem(path: path, title: snapshot.shelfTitle(file), seconds: PlayPositions.shared.local(path),
+                                      length: file.info?.length, image: await picture(path)))
         }
         var today = newToday(snapshot)
         if var row = today {

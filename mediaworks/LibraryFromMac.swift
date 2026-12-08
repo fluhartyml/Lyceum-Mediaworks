@@ -651,6 +651,11 @@ private struct CachedFolderList: View {
     var mediaOnly = false
     @Environment(MacLibrary.self) private var library
 
+    #if os(tvOS)
+    @Environment(TVTheater.self) private var theater
+    #else
+    @Environment(PhonePlayer.self) private var phone: PhonePlayer?
+    #endif
     @State private var savedAs: String?
     // REM  KEEP YOUR PLACE AFTER TRASH OR MOVE — his catch, 2026-10-28: "after deleting or moving to trash it looses your
     // REM  place and goes to [> play all so you have to scroll back down thousands of media files and hope you get back".
@@ -670,6 +675,20 @@ private struct CachedFolderList: View {
 
     var body: some View {
         List {
+            // CONTINUE WATCHING — line 015 (ContinueWatching.swift), at the top of Lyceum Media and Lyceum Library.
+            if isTop, !ContinueWatching.shared.paths(in: library.snapshot).isEmpty {
+                Section {
+                    ContinueWatchingRow(snapshot: library.snapshot) { path, queue in
+                        #if os(tvOS)
+                        theater.play(path, in: queue)
+                        #else
+                        phone?.play(path, in: queue)
+                        #endif
+                    }
+                } header: {
+                    Text("Continue Watching").font(.lyceumHeadline)
+                }
+            }
             // REM  SYNC THIS FOLDER — his ask, 2026-10-17: "he only wants to toggle folders to synch" · "all folders probably
             // REM  should get a toggle on or off" · "first synch off". THIS device only; checkmarks are untouched (DeviceSync.swift).
             #if os(iOS)

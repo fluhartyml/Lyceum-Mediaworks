@@ -241,6 +241,60 @@ final class mediaworksUITests: XCTestCase {
     }
     #endif
 
+    // REM  CONTINUE WATCHING (line 015, ContinueWatching.swift). The run's script leaves two videos and a song stopped partway first.
+    #if os(iOS)
+    @MainActor
+    func testContinueWatchingShowsVideosAndLetsGo() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "mac"]
+        app.launch()
+        let cards = app.buttons.matching(identifier: "continueWatching")
+        guard cards.firstMatch.waitForExistence(timeout: 30) else { throw XCTSkip("Needs videos stopped partway") }
+        snap("1 Media", app)
+        app.buttons["Library"].firstMatch.tap()
+        sleep(1)
+        snap("2 Library", app)
+        func card(_ name: String) -> XCUIElement { cards.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch }
+        XCTAssertTrue(card("Boats at Sunrise").exists && card("A Short One").exists)
+        XCTAssertFalse(card("Song").exists, "A song is on the row")
+        XCTAssertLessThan(card("Boats at Sunrise").frame.minX, card("A Short One").frame.minX, "The last one stopped is not first")
+        card("Boats at Sunrise").press(forDuration: 1.2)
+        app.buttons["Remove from Continue Watching"].firstMatch.tap()
+        sleep(1)
+        XCTAssertFalse(card("Boats at Sunrise").exists, "It was not removed")
+        card("A Short One").tap()
+        sleep(3)
+        snap("3 Playing", app)
+    }
+    #endif
+
+    #if os(tvOS)
+    @MainActor
+    func testTVContinueWatching() throws {
+        let app = XCUIApplication(), remote = XCUIRemote.shared
+        app.launchArguments += ["-iconBadgeAsked", "YES"]
+        app.launch()
+        let cards = app.buttons.matching(identifier: "continueWatching")
+        guard cards.firstMatch.waitForExistence(timeout: 30) else { throw XCTSkip("Needs videos stopped partway") }
+        sleep(1)
+        snap("1 Library", app)
+        func on(_ name: String) -> Bool { cards.matching(NSPredicate(format: "hasFocus == true AND label CONTAINS %@", name)).firstMatch.exists }
+        for _ in 0..<3 where !on("left") { remote.press(.down); sleep(1) }   // the card under the tab, whichever that is
+        if !on("Boats") { remote.press(.left); sleep(1) }
+        snap("2 First card", app)
+        XCTAssertTrue(on("Boats"), "The row can't be reached")
+        remote.press(.right); sleep(1)
+        snap("2b Second card", app)
+        XCTAssertTrue(on("A Short One"), "Right does not go to the next card")
+        remote.press(.down); sleep(1)
+        snap("3 Below", app)
+        XCTAssertFalse(cards.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists, "Down does not leave the row")
+        remote.press(.up); sleep(1)
+        remote.press(.select); sleep(4)
+        snap("4 Playing", app)
+    }
+    #endif
+
     // REM  PLAY ON (line 011): this iPhone test and testTVAllowsAndPlays run at the same time, on two simulators. PLAY_ON names the
     // REM  simulator's Apple TV; without it both are skipped, so a run can never pick a real Apple TV on the network.
     #if os(iOS)

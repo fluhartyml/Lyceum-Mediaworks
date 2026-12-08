@@ -197,6 +197,7 @@ struct WatchMarksKeeper: ViewModifier {
                 guard phase == .active else { return }
                 while !Task.isCancelled {
                     await PlayedMarks.shared.sync(paths)
+                    await ContinueWatching.shared.sync()
                     try? await Task.sleep(for: .seconds(60))
                 }
             }
