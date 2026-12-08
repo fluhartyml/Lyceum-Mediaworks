@@ -167,8 +167,10 @@ struct ContentView: View {
                     }
                 }
                 .customizationID(mode.rawValue)
+                .badge(mode == .subscriptions ? PlayedMarks.shared.unwatched(LibraryCatalog.shared.snapshot?.subscriptions?.allPaths ?? []) : 0)
             }
         }
+        .modifier(WatchMarksKeeper(feed: LibraryCatalog.shared.snapshot?.subscriptions))
         .tabViewStyle(.sidebarAdaptable)
         .tabViewCustomization($customization)
     }

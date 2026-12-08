@@ -34,6 +34,7 @@ struct SettingsView: View {
             if !deviceOnly, UIDevice.current.userInterfaceIdiom == .phone {
                 Section { NavigationLink("Modules") { ModulesSettingsView() }.accessibilityIdentifier("modules") }
             }
+            if !deviceOnly { IconBadgeSection() }
             #endif
             #if !os(macOS)
             if !deviceOnly {

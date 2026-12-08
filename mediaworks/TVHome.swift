@@ -55,12 +55,13 @@ struct TVHome: View {
                 // REM  and always there, so it is never out of reach; Back goes up to the tab bar before it leaves the app.
                 TabView(selection: $tab) {
                     ForEach(modules.shown) { module in
-                        Tab(module.title, systemImage: module.symbol, value: module.rawValue) { page(module) }
+                        Tab(tabTitle(module), systemImage: module.symbol, value: module.rawValue) { page(module) }
                     }
                     Tab("Settings", systemImage: "gearshape", value: Self.settingsTab) { TVSettingsSheet() }
                 }
                 // Apple's lists on the TV put the icon right against the name; this opens a clear gap.
                 .labelIconToTitleSpacing(20)
+                .modifier(WatchMarksKeeper(feed: library.snapshot?.subscriptions))
             } else {
                 FromYourMacView(checkNow: library.checkNow).tvFooter()
             }
@@ -91,6 +92,12 @@ struct TVHome: View {
             TVPlayer().environment(theater).environment(library)
                 .overlay { BufferingBadge() }
         }
+    }
+
+    /// Apple TV tabs have no badge, so the unwatched count is in the name: "Subscriptions (3)".
+    private func tabTitle(_ module: AppModule) -> String {
+        let count = module == .subscriptions ? PlayedMarks.shared.unwatched(library.snapshot?.subscriptions?.allPaths ?? []) : 0
+        return count > 0 ? "\(module.title) (\(count.formatted()))" : module.title
     }
 
     @ViewBuilder private func page(_ module: AppModule) -> some View {
@@ -758,6 +765,7 @@ struct TVSettingsSheet: View {
             Form {
                 // REM  MODULES — amber 2026-12-08 line 003 (Modules.swift).
                 Section { NavigationLink("Modules") { ModulesSettingsView() }.accessibilityIdentifier("modules") }
+                IconBadgeSection()
                 // REM  SHUFFLE and REPEAT (2026-10-14, his "play them at random shuffle repeat one or all") — set here, because
                 // REM  the dark bar is display only (N15). The bar shows which are on.
                 Section("Playing a folder or playlist") {

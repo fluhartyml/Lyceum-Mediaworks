@@ -106,7 +106,7 @@ struct SubscriptionsList: View {
                             HStack {
                                 Label(day.title, systemImage: "calendar")
                                 Spacer()
-                                Text("\(day.paths.count)").foregroundStyle(.secondary).monospacedDigit()
+                                UnwatchedCount(count: PlayedMarks.shared.unwatched(day.paths))
                             }
                         }
                     }
@@ -117,6 +117,9 @@ struct SubscriptionsList: View {
         }
         .font(.lyceumBody)
         .navigationTitle("Subscriptions")
+        .task(id: library.snapshot?.subscriptions?.days.isEmpty == false) {
+            if library.snapshot?.subscriptions?.days.isEmpty == false { await IconBadge.askOnce() }
+        }
         // While a refresh runs, the Mac is asked every 10 seconds instead of every minute.
         .task(id: library.snapshot?.subscriptions?.refreshing != nil) {
             while !Task.isCancelled, library.snapshot?.subscriptions?.refreshing != nil {
@@ -157,6 +160,11 @@ private struct SubscriptionDayList: View {
                 Section {
                     PlayAllButtons(paths: paths)
                     if day?.date != nil { DaySortPicker() }
+                    let left = PlayedMarks.shared.unwatched(paths)
+                    Button { for path in paths { PlayedMarks.shared.set(path, watched: left > 0) } } label: {
+                        Label(left > 0 ? "Mark All as Watched" : "Mark All as New", systemImage: left > 0 ? "checkmark.circle" : "circle.fill")
+                    }
+                    .accessibilityIdentifier("markAll")
                 }
             }
             Section {
@@ -164,7 +172,7 @@ private struct SubscriptionDayList: View {
                     if let file = library.snapshot?.file(at: path) {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 14) {
-                                FileLink(path: path, fallback: file, queue: paths, showsCheckbox: false, focus: $focused, onLeave: { land(after: path) })
+                                FileLink(path: path, fallback: file, queue: paths, showsCheckbox: false, focus: $focused, onLeave: { land(after: path) }, watch: watchChoice(path))
                                 #if os(tvOS)
                                 moveButton(path).labelStyle(.iconOnly)
                                 deleteButton(path).labelStyle(.iconOnly)
@@ -178,9 +186,7 @@ private struct SubscriptionDayList: View {
                             .focusSection()
                             .defaultFocus($focused, path, priority: .userInitiated)
                             #endif
-                            if PlayedMarks.shared.has(path) {
-                                Label("Played", systemImage: "checkmark.circle").foregroundStyle(.secondary)
-                            }
+                            WatchMark(state: PlayedMarks.shared.state(path, length: file.info?.length))
                             #if os(iOS)
                             // Under the name, so a long title keeps the row's width on the smallest iPhone.
                             ViewThatFits(in: .horizontal) {
@@ -190,6 +196,13 @@ private struct SubscriptionDayList: View {
                             .buttonStyle(.borderless)
                             #endif
                         }
+                        #if os(iOS)
+                        // As in Mail and Podcasts: swipe right for the mark.
+                        .swipeActions(edge: .leading) {
+                            let choice = watchChoice(path)
+                            Button(choice.label, systemImage: PlayedMarks.shared.has(path) ? "circle.fill" : "checkmark.circle", action: choice.action).tint(.blue)
+                        }
+                        #endif
                     }
                 }
             }
@@ -218,6 +231,11 @@ private struct SubscriptionDayList: View {
     private func land(after path: String) {
         guard let i = paths.firstIndex(of: path) else { return }
         landing = i + 1 < paths.count ? paths[i + 1] : (i > 0 ? paths[i - 1] : nil)
+    }
+
+    private func watchChoice(_ path: String) -> (label: String, action: () -> Void) {
+        let watched = PlayedMarks.shared.has(path)
+        return (watched ? "Mark as New" : "Mark as Watched", { PlayedMarks.shared.set(path, watched: !watched) })
     }
 
     private func trash(_ path: String) {
@@ -271,7 +289,16 @@ struct MacSubscriptionsView: View {
     var body: some View {
         NavigationSplitView {
             List(feed?.days ?? [], selection: $selected) { day in
-                Label("\(day.title)  (\(day.paths.count))", systemImage: "calendar").tag(day.name)
+                HStack {
+                    Label(day.title, systemImage: "calendar")
+                    Spacer()
+                    UnwatchedCount(count: PlayedMarks.shared.unwatched(day.paths))
+                }
+                .tag(day.name)
+                .contextMenu {
+                    Button("Mark All as Watched") { for path in day.paths { PlayedMarks.shared.set(path, watched: true) } }
+                    Button("Mark All as New") { for path in day.paths { PlayedMarks.shared.set(path, watched: false) } }
+                }
             }
             .navigationSplitViewColumnWidth(min: 320, ideal: 360)
         } detail: {
@@ -296,9 +323,7 @@ struct MacSubscriptionsView: View {
                         HStack(spacing: 12) {
                             Text(title(path)).lineLimit(3)
                             Spacer()
-                            if PlayedMarks.shared.has(path) {
-                                Label("Played", systemImage: "checkmark.circle").foregroundStyle(.secondary)
-                            }
+                            WatchMark(state: PlayedMarks.shared.state(path, length: catalog.snapshot?.file(at: path)?.info?.length))
                             Button { play(path, in: day) } label: { Image(systemName: "play.fill") }
                                 .accessibilityLabel("Play")
                                 .lyceumHelp("Play — from this video to the end of the day's list")
@@ -314,6 +339,8 @@ struct MacSubscriptionsView: View {
                     .contextMenu(forSelectionType: String.self) { paths in
                         if let path = paths.first {
                             Button("Play") { play(path, in: day) }
+                            let watched = PlayedMarks.shared.has(path)
+                            Button(watched ? "Mark as New" : "Mark as Watched") { PlayedMarks.shared.set(path, watched: !watched) }
                             Button("Move to Folder…") { moving = MovingFile(path: path) }
                             Button("Delete…", role: .destructive) { deleting = path }
                         }

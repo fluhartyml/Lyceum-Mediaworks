@@ -178,6 +178,14 @@ final class PlayPositions {
         return marks[key]?.seconds ?? 0
     }
 
+    /// Another device's stopping point, if it is newer (WatchMarks.swift). True when it changed this device's.
+    func adopt(_ key: String, _ mark: Mark) -> Bool {
+        guard mark.when > resetAt, mark.when > (marks[key]?.when ?? .distantPast) else { return false }
+        marks[key] = mark
+        save(force: true)
+        return true
+    }
+
     /// Where `key` is now. `now` = paused, stopped or leaving the file: saved and sent to iCloud at once.
     func note(_ key: String, at seconds: Double, of duration: Double, now: Bool) {
         guard seconds.isFinite else { return }
@@ -191,6 +199,7 @@ final class PlayPositions {
         if !now, let old = marks[key], abs(old.seconds - mark.seconds) < 1 { return }
         marks[key] = mark
         save(force: now)
+        if now { PlayedMarks.shared.placesChanged() }
         guard Self.isSynced(key) else { return }
         if !now, let last = sent[key], Date.now.timeIntervalSince(last) < Self.cloudEvery { return }
         sent[key] = .now
@@ -314,6 +323,29 @@ nonisolated enum PositionCloud {
         }
     }
 
+    /// Many marks at once, by key. Nil when iCloud could not be asked; a key with no record is simply not there.
+    static func fetchAll(_ keys: [String]) async -> [String: PlayPositions.Mark]? {
+        var found: [String: PlayPositions.Mark] = [:]
+        var rest = keys[...]
+        while !rest.isEmpty {
+            let some = rest.prefix(200)
+            rest = rest.dropFirst(200)
+            let names = Dictionary(some.map { (id($0), $0) }, uniquingKeysWith: { a, _ in a })
+            guard let answers = try? await database.records(for: Array(names.keys)) else { return nil }
+            for (id, answer) in answers {
+                switch answer {
+                case .success(let record):
+                    if let key = names[id], let seconds = record.encryptedValues["seconds"] as? Double,
+                       let when = record.encryptedValues["when"] as? Date { found[key] = PlayPositions.Mark(seconds: seconds, when: when) }
+                case .failure(let error):
+                    // "No such record" is an answer; anything else means this round knows nothing.
+                    if (error as? CKError)?.code != .unknownItem { return nil }
+                }
+            }
+        }
+        return found
+    }
+
     /// Saves the mark. Errors — no iCloud account, offline — are dropped; this device's own mark still stands.
     static func store(_ key: String, _ mark: PlayPositions.Mark) async {
         let record = CKRecord(recordType: "PlayPosition", recordID: id(key))
@@ -357,27 +389,4 @@ nonisolated final class PositionOnce: @unchecked Sendable {
     private var done = false
     private let lock = NSLock()
     func first() -> Bool { lock.lock(); defer { lock.unlock() }; if done { return false }; done = true; return true }
-}
-
-// REM  PLAYED — his word 2026-12-07: "delete the videos manually after playing". Subscriptions marks the videos this device
-// REM  played to the end, so it is plain which ones are done. Nothing is deleted because of it.
-/// The library files this device played to the end. Lists that show "Played" update the moment one is added.
-@MainActor
-@Observable
-final class PlayedMarks {
-    static let shared = PlayedMarks()
-    private static let key = "playedToEnd"
-    private var marks: [String: Date]
-
-    private init() { marks = (UserDefaults.standard.dictionary(forKey: Self.key) as? [String: Date]) ?? [:] }
-
-    func has(_ path: String) -> Bool { marks[path] != nil }
-
-    /// Newest 500 kept. A file outside the library (a full path) is not marked.
-    func add(_ path: String) {
-        guard !path.hasPrefix("/") else { return }
-        marks[path] = .now
-        if marks.count > 500 { for old in marks.sorted(by: { $0.value < $1.value }).prefix(marks.count - 500) { marks[old.key] = nil } }
-        UserDefaults.standard.set(marks, forKey: Self.key)
-    }
 }

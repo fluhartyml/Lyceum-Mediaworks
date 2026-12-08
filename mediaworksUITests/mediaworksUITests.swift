@@ -26,6 +26,7 @@ final class mediaworksUITests: XCTestCase {
     func testExample() throws {
         // UI tests must launch the application that they test.
         let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES"]
         app.launch()
 
         // Use XCTAssert and related functions to verify your tests produce the correct results.
@@ -39,6 +40,7 @@ final class mediaworksUITests: XCTestCase {
     @MainActor
     func testPhoneFolderOpensWhenTapped() throws {
         let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES"]
         app.launchArguments += ["-librarySource", "mac"]   // past the 004.1 setup question
         app.launch()
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Music Videos'")).firstMatch
@@ -62,6 +64,7 @@ final class mediaworksUITests: XCTestCase {
     @MainActor
     func testModulesTurnOffMoveAndAreKept() throws {
         let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES"]
         app.launchArguments += ["-librarySource", "mac"]
         app.launch()
         XCTAssertTrue(app.staticTexts["From Test Mac"].waitForExistence(timeout: 30), "Needs the made-up library")
@@ -99,6 +102,7 @@ final class mediaworksUITests: XCTestCase {
     @MainActor
     func testADayIsOldestFirstAndCanBeTurnedRound() throws {
         let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES"]
         app.launchArguments += ["-librarySource", "mac"]
         app.launch()
         func open() {
@@ -124,12 +128,40 @@ final class mediaworksUITests: XCTestCase {
     }
     #endif
 
+    // REM  WATCHED MARKS (line 007, WatchMarks.swift): a new day shows its count; Mark All clears it there and on the tab.
+    #if os(iOS)
+    @MainActor
+    func testUnwatchedCountsClearWhenMarked() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "mac"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Subscriptions"].firstMatch.waitForExistence(timeout: 30))
+        app.buttons["Subscriptions"].firstMatch.tap()
+        let monday = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Monday, December 7'")).firstMatch
+        XCTAssertTrue(monday.waitForExistence(timeout: 5))
+        snap("1 Counts", app)
+        XCTAssertTrue(monday.label.contains("2 unwatched"), "The day has no count: \(monday.label)")
+        monday.tap()
+        XCTAssertTrue(app.staticTexts["New"].firstMatch.waitForExistence(timeout: 5), "No New mark")
+        snap("2 New", app)
+        audit("A day", app)
+        app.buttons["markAll"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Watched"].firstMatch.waitForExistence(timeout: 5), "Nothing was marked")
+        snap("3 Watched", app)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(monday.waitForExistence(timeout: 5))
+        XCTAssertFalse(monday.label.contains("unwatched"), "The count did not clear")
+        snap("4 Cleared", app)
+    }
+    #endif
+
     // REM  PODCASTS IN SUBSCRIPTIONS (line 004, PodcastsView.swift): find a show by name, add it, remove one. The search is Apple's real
     // REM  directory, so this needs the internet; the library is the made-up "Test Mac", so nothing is downloaded.
     #if os(iOS)
     @MainActor
     func testPodcastsAreFoundAddedAndRemoved() throws {
         let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES"]
         app.launchArguments += ["-librarySource", "mac"]
         app.launch()
         XCTAssertTrue(app.staticTexts["From Test Mac"].waitForExistence(timeout: 30), "Needs the made-up library")
@@ -159,12 +191,13 @@ final class mediaworksUITests: XCTestCase {
     @MainActor
     func testTVPodcasts() throws {
         let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES"]
         app.launch()
         let tabs = app.tabBars.firstMatch, remote = XCUIRemote.shared
         XCTAssertTrue(tabs.waitForExistence(timeout: 30), "No tab bar")
         func hasFocus(_ e: XCUIElement) -> Bool { e.exists && e.hasFocus }
         for _ in 0..<6 where !tabs.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists { remote.press(.up) }
-        for _ in 0..<4 where !hasFocus(tabs.buttons["Subscriptions"]) { remote.press(.right); sleep(1) }
+        for _ in 0..<4 where !hasFocus(subscriptionsTab(app)) { remote.press(.right); sleep(1) }
         remote.press(.down); sleep(1); remote.press(.down); sleep(1)
         snap("1 Subscriptions", app)
         remote.press(.select)
@@ -182,11 +215,12 @@ final class mediaworksUITests: XCTestCase {
     @MainActor
     func testTVDaySort() throws {
         let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES"]
         app.launch()
         let tabs = app.tabBars.firstMatch, remote = XCUIRemote.shared
         XCTAssertTrue(tabs.waitForExistence(timeout: 30), "No tab bar")
         for _ in 0..<6 where !tabs.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists { remote.press(.up) }
-        for _ in 0..<4 where !tabs.buttons["Subscriptions"].hasFocus { remote.press(.right); sleep(1) }
+        for _ in 0..<4 where !subscriptionsTab(app).hasFocus { remote.press(.right); sleep(1) }
         for _ in 0..<4 { remote.press(.down); sleep(1) }   // Check, Podcasts, Tuesday, Monday
         remote.press(.select); sleep(2)
         snap("1 Day", app)
@@ -202,11 +236,13 @@ final class mediaworksUITests: XCTestCase {
     @MainActor
     func testTVModules() throws {
         let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES"]
         app.launch()
         let tabs = app.tabBars.firstMatch
         XCTAssertTrue(tabs.waitForExistence(timeout: 30), "No tab bar")
         XCTAssertTrue(app.staticTexts["From Test Mac"].waitForExistence(timeout: 10), "Needs the made-up library")
-        for name in ["Library", "Subscriptions", "Apple Music", "Settings"] { XCTAssertTrue(tabs.buttons[name].exists, "No \(name) tab") }
+        for name in ["Library", "Apple Music", "Settings"] { XCTAssertTrue(tabs.buttons[name].exists, "No \(name) tab") }
+        XCTAssertTrue(subscriptionsTab(app).exists, "No Subscriptions tab")
         let remote = XCUIRemote.shared
         for _ in 0..<6 where !tabs.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists { remote.press(.up) }
         snap("1 Library", app)
@@ -233,6 +269,7 @@ final class mediaworksUITests: XCTestCase {
     @MainActor
     func testCheckForNewVideosSaysWhatCameIn() throws {
         let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES"]
         app.launchArguments += ["-librarySource", "mac"]
         app.launch()
         XCTAssertTrue(app.staticTexts["From Test Mac"].waitForExistence(timeout: 30), "Needs the made-up library")
@@ -256,6 +293,7 @@ final class mediaworksUITests: XCTestCase {
     @MainActor
     func testPhoneStreamsWithoutSyncAndDeletes() throws {
         let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES"]
         app.launchArguments += ["-librarySource", "mac", "-deviceInstantDelete", "NO"]
         app.launch()
         let stream = app.buttons["streamLibrary"]
@@ -304,6 +342,7 @@ final class mediaworksUITests: XCTestCase {
     func testLocalNetworkSettingsSection() throws {
         continueAfterFailure = true
         let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES"]
         app.launchArguments += ["-librarySource", "mac"]   // past the 004.1 setup question
         app.launch()
         // REM  Settings is the gear on every module since 2026-12-08 (line 003); before, it was the last swiped page.
@@ -339,6 +378,7 @@ final class mediaworksUITests: XCTestCase {
     func testLibrarySourceSetupAndYourVideos() throws {
         continueAfterFailure = true
         let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES"]
         app.launchArguments += ["-resetLibrarySource", "YES"]   // as on a first launch (clears the choice, never pins it)
         app.launch()
         let onlyHere = app.buttons["onlyThisDevice"]
@@ -381,6 +421,7 @@ final class mediaworksUITests: XCTestCase {
     func testMacStandbyBoardShowsBuild() throws {
         continueAfterFailure = true
         let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES"]
         app.launch()
         let status = app.outlines.staticTexts["Status"].firstMatch   // the sidebar, since line 003
         if status.waitForExistence(timeout: 10) { status.click() }
@@ -403,6 +444,13 @@ final class mediaworksUITests: XCTestCase {
         } catch {
             XCTFail("Accessibility audit failed on the Mac Status page: \(error)")
         }
+    }
+    #endif
+
+    #if os(tvOS)
+    /// Its name ends with the unwatched count.
+    private func subscriptionsTab(_ app: XCUIApplication) -> XCUIElement {
+        app.tabBars.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Subscriptions'")).firstMatch
     }
     #endif
 

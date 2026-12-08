@@ -78,6 +78,9 @@ nonisolated struct SubscriptionFeed: Codable, Hashable, Sendable {
     /// True when each day's paths run oldest first; nil from a Mac before line 006, whose days run newest first.
     var oldestFirst: Bool?
 
+    /// Every file in every day, each once.
+    var allPaths: [String] { Array(Set(days.flatMap(\.paths))).sorted() }
+
     /// A day's files in the order asked for.
     func paths(_ day: SubscriptionDay, newestFirst: Bool) -> [String] {
         // A list that is not a day has no published order; it stays as it was written.

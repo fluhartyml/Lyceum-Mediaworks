@@ -1151,6 +1151,8 @@ struct FileLink: View {
     /// Takes this title off the list it is shown in, never out of the library — "Remove from This Playlist" or
     /// "Remove from Recently Viewed" (his yes 2026-11-09: "remove a song from the list and not delete it from my library").
     var removal: (label: String, action: () -> Void)? = nil
+    /// Mark as Watched or Mark as New, in Subscriptions (WatchMarks.swift).
+    var watch: (label: String, action: () -> Void)? = nil
     @Environment(MacLibrary.self) private var library
 
     private var file: CachedFile { library.snapshot?.file(at: path) ?? fallback }
@@ -1199,6 +1201,7 @@ struct FileLink: View {
             .modifier(FocusedPath(focus: focus, path: path))
             .onPlayPauseCommand { play() }
             .contextMenu {
+                if let watch { Button(watch.label) { watch.action() } }
                 if let removal { Button(removal.label) { removal.action() } }
                 Button("Info") { showInfo = true }
                 if file.isMedia {

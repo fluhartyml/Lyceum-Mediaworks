@@ -174,8 +174,10 @@ struct PhoneHome: View {
                     page(module)
                 }
                 .customizationID(module.rawValue)
+                .badge(module == .subscriptions ? PlayedMarks.shared.unwatched(library.snapshot?.subscriptions?.allPaths ?? []) : 0)
             }
         }
+        .modifier(WatchMarksKeeper(feed: library.snapshot?.subscriptions))
         .tabViewStyle(.sidebarAdaptable)
         .tabViewCustomization(isPad ? $customization : nil)
         // The module on screen was turned off in Settings: go to the first one left.
