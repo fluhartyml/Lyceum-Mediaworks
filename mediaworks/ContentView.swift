@@ -49,7 +49,7 @@ struct ContentView: View {
                 // REM  Library and Theater as two swipeable pages, and the full-screen player (PhonePlayer.swift, P01–P09).
                 PhoneHome(library: fromMac)
             } else {
-                FromYourMacView()
+                FromYourMacView(checkNow: fromMac.checkNow)
             }
             #else
             if fromMac.snapshot != nil {
@@ -60,7 +60,7 @@ struct ContentView: View {
                 MacLibraryView(library: fromMac)
                 #endif
             } else {
-                FromYourMacView()
+                FromYourMacView(checkNow: fromMac.checkNow)
             }
             #endif
             #else

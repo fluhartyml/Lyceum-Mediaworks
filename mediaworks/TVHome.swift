@@ -77,7 +77,7 @@ struct TVHome: View {
             if library.snapshot != nil {
                 MacLibraryView(library: library)
             } else {
-                FromYourMacView().tvFooter()
+                FromYourMacView(checkNow: library.checkNow).tvFooter()
             }
         }
         .sheet(isPresented: Binding(get: { sheets.settings }, set: { sheets.settings = $0 })) { TVSettingsSheet().environment(theater) }

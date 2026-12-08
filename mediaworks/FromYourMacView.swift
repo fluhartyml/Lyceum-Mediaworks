@@ -17,6 +17,8 @@
 import SwiftUI
 
 struct FromYourMacView: View {
+    /// Looks for the Mac now — the Check Now button.
+    var checkNow: () -> Void = {}
     @State private var finder = MacFinder.shared
     @Environment(\.scenePhase) private var scenePhase
 
@@ -28,24 +30,40 @@ struct FromYourMacView: View {
             Text("Your Library Comes From Your Mac")
                 .font(.lyceumTitle)
                 .multilineTextAlignment(.center)
-            Text("Lyceum Mediaworks on your Mac keeps the library. Open it there, and this \(Self.device) shows the same library — over your home network, or from iCloud when you are away.")
+            Text("Lyceum Mediaworks on your Mac keeps the library. This \(Self.device) shows the same library over your home network, or from iCloud when you are away.")
                 .font(.lyceumBody)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: 560)
+                .frame(maxWidth: Self.textWidth)
             // REM  LOCAL NETWORK OFF — amber 001.13, his word 2026-11-06: "when Local Network is off, the empty library says
             // REM  why and shows the same button." Shown only once the system has refused the search (MacFinder.swift);
-            // REM  otherwise this stays "Waiting for your Mac…".
+            // REM  otherwise the screen says what to do and keeps looking.
             if finder.localNetworkOff {
                 Text("Local Network is off for Lyceum Mediaworks, so this \(Self.device) can't see your Mac. Apple won't ask again — turn it on in the Settings app.")
                     .font(.lyceumBody)
                     .multilineTextAlignment(.center)
-                    .frame(maxWidth: 560)
+                    .frame(maxWidth: Self.textWidth)
                     .accessibilityIdentifier("localNetworkOffMessage")
                 AccessLocalNetworkButton()
             } else {
-                Text("Waiting for your Mac…")
+                // REM  NOT A DEAD END — his report 2026-12-07 on the Apple TV (relayed by Grok): if the Mac isn't found, say plainly
+                // REM  what to do and keep trying. Was only "Waiting for your Mac…". It names the Mac picked in Settings, because
+                // REM  Mediaworks waits for that one and never switches to another by itself (MacFinder.swift).
+                Text(status)
                     .font(.lyceumBody)
-                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: Self.textWidth)
+                    .accessibilityIdentifier("macStatus")
+                HStack(spacing: 16) {
+                    ProgressView()
+                    Text(found == nil ? "Still looking…" : "Loading…").font(.lyceumBody).foregroundStyle(.secondary)
+                }
+                Button("Check Now", systemImage: "arrow.clockwise") {
+                    if finder.names.isEmpty { finder.lookAgain() }
+                    checkNow()
+                }
+                .font(.lyceumBody)
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("checkForMac")
             }
             Text(BuildStamp.summary)
                 .font(.lyceumBody)
@@ -62,6 +80,29 @@ struct FromYourMacView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, finder.localNetworkOff { finder.lookAgain() }
         }
+    }
+
+    /// The Mac the library will come from, once it is seen: the picked one, or any.
+    private var found: String? {
+        if let chosen = finder.chosen { return finder.names.contains(chosen) ? chosen : nil }
+        return finder.names.first
+    }
+
+    private var status: String {
+        if let found { return "Found \(found). Your library will show here in a moment." }
+        guard let chosen = finder.chosen else {
+            return "No Mac found yet. Open Mediaworks on your Mac and leave it open. Your library will show here by itself."
+        }
+        let wait = "\(chosen) isn't answering. Open Mediaworks on that Mac and leave it open. Your library will show here by itself."
+        return finder.names.isEmpty ? wait : wait + " To use another Mac, go to Settings → Which Mac."
+    }
+
+    private static var textWidth: CGFloat {
+        #if os(tvOS)
+        1100
+        #else
+        560
+        #endif
     }
 
     private static var device: String {

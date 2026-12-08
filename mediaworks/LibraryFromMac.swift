@@ -83,9 +83,12 @@ final class MacLibrary {
             }
         }
         defer { watch.cancel() }
+        // REM  WITH NO LIBRARY YET, LOOK EVERY 10 SECONDS — his report 2026-12-07 (relayed by Grok): the Apple TV sat on "Your
+        // REM  Library Comes From Your Mac" and seemed stuck. It did retry, but only once a minute. Each look also waits up to
+        // REM  8 seconds for a Mac, so one that opens meanwhile is taken at once. With a library on show, once a minute as before.
         while !Task.isCancelled {
             await fetch()
-            try? await Task.sleep(for: .seconds(60))
+            try? await Task.sleep(for: .seconds(snapshot == nil ? 10 : 60))
         }
     }
 
