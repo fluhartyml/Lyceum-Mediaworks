@@ -316,8 +316,8 @@ struct MacSubscriptionsView: View {
                         Button { if let first = day.paths.first { TVRemote.shared.playOnTV(first, queue: day.paths) } } label: {
                             Label("Play on Apple TV", systemImage: "appletv")
                         }
-                        .disabled(TVRemote.shared.state == nil)
-                        .lyceumHelp("Play on Apple TV — this day's videos in order")
+                        .disabled(!TVRemote.shared.isAllowed)
+                        .lyceumHelp(TVRemote.shared.offReason ?? "Play on Apple TV — this day's videos in order")
                     }
                     List(day.paths, id: \.self, selection: $chosen) { path in
                         HStack(spacing: 12) {

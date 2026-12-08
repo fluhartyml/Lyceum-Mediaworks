@@ -108,9 +108,9 @@ struct FolderView: View {
             ToolbarItem {
                 // REM  PLAY ON APPLE TV from the Mac — the TV streams it from this Mac; the remote window opens.
                 Button { playOnTV() } label: { Label("Play on Apple TV", systemImage: "appletv") }
-                    .disabled(TVRemote.shared.state == nil || quickLookList.first.flatMap { entry($0) }?.isMedia != true)
-                    .lyceumHelp(TVRemote.shared.state.map { "Play on \($0.tvName) — the highlighted video, then the rest of this folder" }
-                                ?? "Play on Apple TV — open Lyceum Mediaworks on the Apple TV first")
+                    .disabled(!TVRemote.shared.isAllowed || quickLookList.first.flatMap { entry($0) }?.isMedia != true)
+                    .lyceumHelp(TVRemote.shared.offReason
+                                ?? "Play on \(TVRemote.shared.target ?? "Apple TV") — the highlighted video, then the rest of this folder")
             }
             ToolbarItem {
                 Button { toggleQuickLook() } label: { Label("Quick Look", systemImage: "eye") }

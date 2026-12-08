@@ -109,7 +109,7 @@ struct mediaworksApp: App {
         Window("Apple TV Remote", id: "tvremote") {
             MacTVRemoteView()
         }
-        .defaultSize(width: 560, height: 480)
+        .defaultSize(width: 560, height: 640)
         .restorationBehavior(.disabled)
 
         // REM  WINDOW → PLAYBACK LOG — what each Apple TV, iPhone and iPad saw while playing (PlaybackLog.swift).

@@ -128,8 +128,8 @@ struct MacPlaylistsView: View {
                 Button { if let first = checked.first { TVRemote.shared.playOnTV(first, queue: checked) } } label: {
                     Label("Play on Apple TV", systemImage: "appletv")
                 }
-                .disabled(TVRemote.shared.state == nil || checked.isEmpty)
-                .lyceumHelp("Play on Apple TV — the checked files, in this playlist's order")
+                .disabled(!TVRemote.shared.isAllowed || checked.isEmpty)
+                .lyceumHelp(TVRemote.shared.offReason ?? "Play on Apple TV — the checked files, in this playlist's order")
             }
             List(files, id: \.self) { path in
                 let file = catalog.snapshot?.file(at: path)

@@ -218,6 +218,10 @@ final class ScreensaverPlayer {
     @ObservationIgnored private var ended: NSObjectProtocol?
     @ObservationIgnored private var info: CachedInfo?
     @ObservationIgnored private var current: String?
+    /// The screensaver video showing, relative to the library.
+    var showing: String? { player == nil ? nil : current }
+    /// Another screensaver, when one is showing (it was moved or deleted from the remote).
+    func showAnother() { if player != nil { next() } }
     @ObservationIgnored private var generation = 0
 
     #if os(macOS)

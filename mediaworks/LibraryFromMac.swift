@@ -1596,18 +1596,15 @@ private struct CachedFileView: View {
                             stopPreview()
                             phone.play(current, in: around)
                         } label: {
-                            Label(library.sync.hasCopy(current, size: file.size) ? "Play" : "Play from Your Mac", systemImage: "play.fill")
+                            // REM  LINE 011: Play goes where Play On says, so there is one Play button and it names the TV.
+                            if let tv = remote?.target, !MyVideos.isOwn(current) {
+                                Label("Play on \(tv)", systemImage: "appletv")
+                            } else {
+                                Label(library.sync.hasCopy(current, size: file.size) ? "Play" : "Play from Your Mac", systemImage: "play.fill")
+                            }
                         }
                         .buttonStyle(.borderedProminent)
                         previewButton.buttonStyle(.bordered)
-                        // REM  PLAY ON APPLE TV — the TV streams it from the Mac; this phone becomes its remote (platforms 001).
-                        if let tv = remote?.state {
-                            Button {
-                                stopPreview()
-                                remote?.playOnTV(current, queue: around)
-                            } label: { Label("Play on \(tv.tvName)", systemImage: "appletv") }
-                            .buttonStyle(.bordered)
-                        }
                     }
                 }
                 #endif

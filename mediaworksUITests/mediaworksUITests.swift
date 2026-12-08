@@ -155,6 +155,73 @@ final class mediaworksUITests: XCTestCase {
     }
     #endif
 
+    // REM  PLAY ON (line 011): this iPhone test and testTVAllowsAndPlays run at the same time, on two simulators. PLAY_ON names the
+    // REM  simulator's Apple TV; without it both are skipped, so a run can never pick a real Apple TV on the network.
+    #if os(iOS)
+    @MainActor
+    func testPlayOnAnAppleTV() throws {
+        guard let tv = ProcessInfo.processInfo.environment["PLAY_ON"], !tv.isEmpty else { throw XCTSkip("Needs the Apple TV simulator") }
+        func says(_ words: String, _ seconds: TimeInterval) -> Bool {
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.waitForExistence(timeout: seconds)
+        }
+        let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "mac", "-deviceInstantDelete", "NO"]
+        app.launch()
+        let menu = app.buttons["playOn"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 30), "No Play On")
+        menu.tap()
+        let choice = app.buttons[tv].firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 20), "The Apple TV is not in Play On")
+        snap("1 Play On", app)
+        choice.tap()
+        app.buttons["Theater"].firstMatch.tap()
+        XCTAssertTrue(says("Answer the question", 10), "It does not say the TV is asking")
+        snap("2 Asking", app)
+        let today = app.buttons["Today"].firstMatch
+        XCTAssertTrue(today.waitForExistence(timeout: 60), "The TV's yes did not arrive")
+        snap("3 Allowed", app)
+        audit("Remote", app)
+        today.tap()
+        let third = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Third'")).firstMatch
+        XCTAssertTrue(third.waitForExistence(timeout: 5), "Today's list is empty")
+        snap("4 Today", app)
+        third.tap()
+        XCTAssertTrue(app.staticTexts["Third"].firstMatch.waitForExistence(timeout: 15), "The remote does not show what the TV plays")
+        snap("5 Playing", app)
+        app.buttons["Screensaver"].firstMatch.tap()
+        XCTAssertTrue(says("No screensaver is showing", 5), "The Screensaver sheet did not open")
+        snap("6 Screensaver", app)
+        app.buttons["Done"].firstMatch.tap()
+        // The Apple TV's test ends and closes the app there: this iPhone takes over and says so.
+        XCTAssertTrue(says("can't be reached", 150), "It did not go back to this iPhone")
+        snap("7 Back here", app)
+    }
+    #endif
+
+    #if os(tvOS)
+    @MainActor
+    func testTVAllowsAndPlays() throws {
+        guard ProcessInfo.processInfo.environment["PLAY_ON"] != nil else { throw XCTSkip("Needs the iPhone simulator") }
+        let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES"]
+        app.launch()
+        let allow = app.buttons["Allow"].firstMatch
+        XCTAssertTrue(allow.waitForExistence(timeout: 300), "The TV never asked")
+        sleep(6)   // long enough for the iPhone to show that it is waiting
+        snap("1 Question", app)
+        for _ in 0..<3 where !allow.hasFocus { XCUIRemote.shared.press(.up); sleep(1) }
+        XCTAssertTrue(allow.hasFocus, "Allow can't be reached with the remote")
+        XCUIRemote.shared.press(.select)
+        sleep(2)
+        XCTAssertFalse(allow.exists, "The question stayed up")
+        let playing = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Third'")).firstMatch
+        XCTAssertTrue(playing.waitForExistence(timeout: 60), "The pick from the iPhone did not play")
+        snap("2 Playing", app)
+        sleep(25)
+        app.terminate()
+    }
+    #endif
+
     // REM  PODCASTS IN SUBSCRIPTIONS (line 004, PodcastsView.swift): find a show by name, add it, remove one. The search is Apple's real
     // REM  directory, so this needs the internet; the library is the made-up "Test Mac", so nothing is downloaded.
     #if os(iOS)

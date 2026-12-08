@@ -52,8 +52,16 @@ final class PhonePlayer {
     /// Why the last Play did not start — shown on the Theater page.
     private(set) var problem: String?
 
+    /// Play On (line 011): hands a play to the picked Apple TV. False = this device plays it.
+    @ObservationIgnored var playElsewhere: (String, [String]) -> Bool = { _, _ in false }
+
     /// Plays `path`, with `queue` (the files around it) for Next and Previous.
     func play(_ path: String, in queue: [String]) {
+        if playElsewhere(path, queue) {
+            if fullScreen || isPlaying { stop() }
+            if ModuleStore.shared.isOn(.theater) { module = .theater }
+            return
+        }
         order.start(path, in: queue, shuffle: PlayModes.shared.shuffle)
         load()
         if ModuleStore.shared.isOn(.theater) { module = .theater }
@@ -160,7 +168,8 @@ final class PhonePlayer {
 struct PhoneHome: View {
     let library: MacLibrary
     @State private var player = PhonePlayer()
-    @State private var remote = TVRemote()
+    @State private var remote = TVRemote.shared
+    @Environment(\.scenePhase) private var phase
     @State private var modules = ModuleStore.shared
     /// iPad: Apple's own record of what was hidden and moved in the tab bar and sidebar.
     @AppStorage("tabCustomization") private var customization: TabViewCustomization
@@ -197,10 +206,17 @@ struct PhoneHome: View {
         .environment(library)
         .environment(remote)
         .task { await remote.keepWatching() }
+        .onChange(of: phase) { if phase == .active { remote.wake() } }
         // REM  THE iPHONE RELAY for imports (ImportJobs.swift) — while the app is open.
         .task { ImportRelay.shared.start() }
         .onAppear {
             player.isPlayable = { [library] in library.isPlayable($0) }
+            player.playElsewhere = { [remote] path, queue in
+                // Your own videos are only on this device, so they play here.
+                guard remote.target != nil, !MyVideos.isOwn(path) else { return false }
+                remote.playOnTV(path, queue: queue, shuffle: PlayModes.shared.shuffle)
+                return true
+            }
             // E-012.1 (2): Apple Music starting stops Mediaworks' own player.
             AppleMusicPlayback.shared.stopOthers = { [player] in player.stop() }
             // REM  MW-001: "I chose find your mac and it unintuitively landed here" — land on Settings after that choice.
@@ -234,6 +250,7 @@ private struct SettingsGear: ViewModifier {
     func body(content: Content) -> some View {
         content.toolbar {
             if let player {
+                ToolbarItem(placement: .topBarLeading) { PlayOnMenu(remote: .shared) }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Settings", systemImage: "gearshape") { player.showingSettings = true }
                         .accessibilityIdentifier("settingsGear")
@@ -255,8 +272,20 @@ private struct TheaterPage: View {
     @Environment(TVRemote.self) private var remote
 
     var body: some View {
-        if let tv = remote.state {
-            RemotePanel(tv: tv)
+        if let target = remote.target {
+            ScrollView {
+                if let tv = remote.state, tv.access == .allowed {
+                    RemotePanel(tv: tv)
+                } else {
+                    VStack(spacing: 18) {
+                        Image(systemName: "appletv").font(.system(size: 64)).foregroundStyle(.tint).accessibilityHidden(true)
+                        Text(target).font(.lyceumTitle)
+                        PlayOnNotice(remote: remote).font(.lyceumBody)
+                    }
+                    .padding(30)
+                    .frame(maxWidth: .infinity)
+                }
+            }
         } else {
             phoneTheater
         }
@@ -267,6 +296,7 @@ private struct TheaterPage: View {
             Image(systemName: "play.rectangle").font(.system(size: 64)).foregroundStyle(.tint)
             Text("Lyceum Theater").font(.lyceumTitle)
             Text("Build \(BuildStamp.number) · \(BuildStamp.commit)").font(.lyceumBody).foregroundStyle(.secondary).monospacedDigit()
+            PlayOnNotice(remote: remote).font(.lyceumBody)
             if let path = player.current {
                 let file = library.snapshot?.file(at: path)
                 Text(file?.info?.title ?? (path as NSString).lastPathComponent)
@@ -295,6 +325,8 @@ private struct RemotePanel: View {
     @Environment(TVRemote.self) private var remote
     @Environment(MacLibrary.self) private var library
     @State private var flash: String?
+    @State private var showingToday = false
+    @State private var showingScreensaver = false
 
     var body: some View {
         let file = tv.path.flatMap { library.snapshot?.file(at: $0) }
@@ -323,6 +355,7 @@ private struct RemotePanel: View {
                 Text("Nothing playing on the TV — open a file in the Library and press Play on \(tv.tvName).")
                     .font(.lyceumBody).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
+            RemoteStatusLines(tv: tv).font(.lyceumBody)
             HStack(spacing: 26) {
                 button("backward.end.fill", "Previous", .previous)
                 button("backward.fill", "Rewind", .rewind)
@@ -341,6 +374,20 @@ private struct RemotePanel: View {
                 }
                 .font(.system(size: 30))
             }
+            HStack(spacing: 16) {
+                Button { showingToday = true } label: { Label("Today", systemImage: "calendar") }
+                Button { showingScreensaver = true } label: { Label("Screensaver", systemImage: "photo.tv") }
+            }
+            .buttonStyle(.bordered)
+            .tint(.primary)   // the accent color on the gray button fails the contrast check
+            .font(.lyceumBody)
+            .lineLimit(1)
+        }
+        .sheet(isPresented: $showingToday) { TodaySheet(remote: remote, snapshot: library.snapshot) }
+        .sheet(isPresented: $showingScreensaver) {
+            ScreensaverSheet(remote: remote, snapshot: library.snapshot,
+                             move: { library.send(CacheRequest(op: .moveItem, path: $0, newName: $1)) },
+                             trash: { library.send(CacheRequest(op: .trash, path: $0)) })
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(30)

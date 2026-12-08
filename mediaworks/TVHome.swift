@@ -66,8 +66,10 @@ struct TVHome: View {
                 FromYourMacView(checkNow: library.checkNow).tvFooter()
             }
         }
-        .sheet(isPresented: Binding(get: { sheets.settings }, set: { sheets.settings = $0 })) { TVSettingsSheet().environment(theater) }
-        .sheet(isPresented: Binding(get: { sheets.info }, set: { sheets.info = $0 })) { AboutView() }
+        .sheet(isPresented: Binding(get: { sheets.settings }, set: { sheets.settings = $0 })) {
+            TVSettingsSheet().environment(theater).modifier(RemoteQuestion(active: sheets.settings))
+        }
+        .sheet(isPresented: Binding(get: { sheets.info }, set: { sheets.info = $0 })) { AboutView().modifier(RemoteQuestion(active: sheets.info)) }
         // E-012.1 (2): Apple Music starting stops the TV's own player.
         .task { AppleMusicPlayback.shared.stopOthers = { [theater] in theater.stop() } }
         .environment(sheets)
@@ -88,9 +90,12 @@ struct TVHome: View {
             shelfPick = TopShelfFeed.path(from: url)?.path
             openFromShelf()
         }
+        .modifier(RemoteQuestion(active: !theater.presented && !sheets.settings && !sheets.info))
+        .task { theater.kind = { [library] in library.snapshot?.file(at: $0) } }
         .fullScreenCover(isPresented: Binding(get: { theater.presented }, set: { theater.presented = $0 })) {
             TVPlayer().environment(theater).environment(library)
                 .overlay { BufferingBadge() }
+                .modifier(RemoteQuestion(active: theater.presented))
         }
     }
 
@@ -315,14 +320,24 @@ final class TVTheater {
     /// Announces this TV on the home network for the iPhone remote; each connection is one command and one answer.
     func announce() {
         guard listener == nil, let listener = try? NWListener(using: .tcp) else { return }
-        listener.service = NWListener.Service(name: UIDevice.current.name, type: TVRemoteService.type)
+        // REM  LINE 011: no name given, so the system announces its own ("Living Room"); UIDevice.name is only "Apple TV". The id is how
+        // REM  a phone knows this TV again.
+        let defaults = UserDefaults.standard, key = "remoteTVID"
+        let id = defaults.string(forKey: key) ?? UUID().uuidString
+        defaults.set(id, forKey: key)
+        listener.service = NWListener.Service(type: TVRemoteService.type, txtRecord: NWTXTRecord([TVRemoteService.idKey: id]))
+        listener.serviceRegistrationUpdateHandler = { change in
+            MainActor.assumeIsolated { if case let .add(.service(name, _, _, _)) = change { self.networkName = name } }
+        }
         listener.newConnectionHandler = { connection in
             connection.start(queue: .main)
             Framing.read(connection) { data in
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
-                        if let data, let command = try? JSONDecoder().decode(RemoteCommand.self, from: data) { self.handle(command) }
-                        let state = RemoteState(tvName: UIDevice.current.name, path: self.current, isPlaying: self.isPlaying)
+                        let command = data.flatMap { try? JSONDecoder().decode(RemoteCommand.self, from: $0) }
+                        // Line 011: only an allowed device controls this TV. Asking what is playing is open to all.
+                        if let command, command.action != .status { RemoteAccess.shared.request(command) { self.handle(command) } }
+                        let state = self.remoteState(for: command?.device)
                         let reply = (try? JSONEncoder().encode(state)) ?? Data()
                         connection.send(content: Framing.frame(reply), completion: .contentProcessed { _ in connection.cancel() })
                     }
@@ -333,10 +348,28 @@ final class TVTheater {
         self.listener = listener
     }
 
+    /// The library's entry for a path — set by TVHome, for Listen Mode.
+    @ObservationIgnored var kind: (String) -> CachedFile? = { _ in nil }
+
+    /// The name this TV is announced under.
+    @ObservationIgnored private var networkName: String?
+
+    private func remoteState(for device: String?) -> RemoteState {
+        let mode = ListenMode(rawValue: UserDefaults.standard.string(forKey: ListenMode.key) ?? "") ?? .automatic
+        return RemoteState(tvName: networkName ?? UIDevice.current.name, path: current, isPlaying: isPlaying,
+                           access: RemoteAccess.shared.state(device), elapsed: elapsed, duration: duration,
+                           listening: current.map { mode.isListening(to: kind($0)) }, visualizer: saver.visualizer?.title,
+                           screensaver: saver.showing, behindSong: BehindSong.current.rawValue)
+    }
+
     private func handle(_ command: RemoteCommand) {
         switch command.action {
-        case .status: break
-        case .play: if let path = command.path { play(path, in: command.queue ?? [path]) }
+        case .status, .connect: break
+        case .play:
+            if let shuffle = command.shuffle { setShuffle(shuffle) }
+            if let path = command.path { play(path, in: command.queue ?? [path]) }
+        case .behindSong: if let pick = command.value.flatMap(BehindSong.init) { UserDefaults.standard.set(pick.rawValue, forKey: BehindSong.key) }
+        case .nextScreensaver: saver.showAnother()
         case .playPause: if isPlaying { player.pause() } else { player.play() }
         case .previous: previous()
         case .rewind: skip(-10)
@@ -770,6 +803,7 @@ struct TVSettingsSheet: View {
                 // REM  MODULES — amber 2026-12-08 line 003 (Modules.swift).
                 Section { NavigationLink("Modules") { ModulesSettingsView() }.accessibilityIdentifier("modules") }
                 IconBadgeSection()
+                RemoteDevicesSection()
                 // REM  SHUFFLE and REPEAT (2026-10-14, his "play them at random shuffle repeat one or all") — set here, because
                 // REM  the dark bar is display only (N15). The bar shows which are on.
                 Section("Playing a folder or playlist") {
