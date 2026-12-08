@@ -295,6 +295,32 @@ final class mediaworksUITests: XCTestCase {
     }
     #endif
 
+    // REM  FOUND IN THE SYSTEM'S SEARCH (line 016, LibrarySearch.swift): pull down on the Home Screen, type a title, pick it, and it plays.
+    #if os(iOS)
+    @MainActor
+    func testATitleIsFoundInSpotlightAndPlays() throws {
+        let app = XCUIApplication(), home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "mac"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Library"].firstMatch.waitForExistence(timeout: 30))
+        sleep(6)
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).press(forDuration: 0.05, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)))
+        sleep(2)
+        let search = XCUIApplication(bundleIdentifier: "com.apple.Spotlight")
+        let field = [search, home].lazy.map { $0.textFields.firstMatch }.first { $0.waitForExistence(timeout: 5) }
+        try XCTUnwrap(field, "No search field").typeText("Boats at Sunrise")
+        sleep(5)
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = "1 Found"; a.lifetime = .keepAlways; add(a)
+        let hit = [search, home].lazy.map { $0.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Boats at Sunrise' AND label CONTAINS 'Channel'")).firstMatch }.first { $0.waitForExistence(timeout: 5) }
+        try XCTUnwrap(hit, "The title was not found").tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "Mediaworks did not open")
+        sleep(3)
+        snap("2 Playing", app)
+    }
+    #endif
+
     // REM  PLAY ON (line 011): this iPhone test and testTVAllowsAndPlays run at the same time, on two simulators. PLAY_ON names the
     // REM  simulator's Apple TV; without it both are skipped, so a run can never pick a real Apple TV on the network.
     #if os(iOS)

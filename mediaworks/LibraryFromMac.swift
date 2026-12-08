@@ -26,6 +26,8 @@ final class MacLibrary {
     private(set) var heard: Date?
     /// True when the copy on show came from iCloud because the Mac was out of reach (platforms 002a).
     private(set) var fromCloud = false
+    /// A title picked in the system's search, waiting for the player (line 016, LibrarySearch.swift).
+    var searchPick: String?
     @ObservationIgnored private var browser: NWBrowser?
     /// A fetch is running; another asked for meanwhile runs once it ends instead of beside it.
     @ObservationIgnored private var fetching = false

@@ -175,6 +175,14 @@ struct PhoneHome: View {
     @AppStorage("tabCustomization") private var customization: TabViewCustomization
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
+    /// Plays a title picked in the system's search from its stopping point, then the rest of its folder (line 016).
+    private func openSearchPick() {
+        guard let path = library.searchPick, let snapshot = library.snapshot, snapshot.file(at: path) != nil else { return }
+        library.searchPick = nil
+        player.showingSettings = false
+        player.play(path, in: library.playable(snapshot.siblings(of: path)))
+    }
+
     var body: some View {
         @Bindable var player = player
         TabView(selection: $player.module) {
@@ -207,6 +215,8 @@ struct PhoneHome: View {
         .environment(remote)
         .task { await remote.keepWatching() }
         .onChange(of: phase) { if phase == .active { remote.wake() } }
+        .onChange(of: library.searchPick, initial: true) { openSearchPick() }
+        .onChange(of: library.snapshot?.made) { openSearchPick() }
         // REM  THE iPHONE RELAY for imports (ImportJobs.swift) — while the app is open.
         .task { ImportRelay.shared.start() }
         .onAppear {

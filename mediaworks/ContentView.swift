@@ -12,6 +12,9 @@
 //
 
 import SwiftUI
+#if !os(tvOS)
+import CoreSpotlight
+#endif
 
 struct ContentView: View {
     @Environment(LibraryStore.self) private var library
@@ -38,6 +41,16 @@ struct ContentView: View {
     #endif
 
     #if os(macOS)
+    /// A title picked in the Mac's search, waiting for the library to load (line 016).
+    @State private var searchPick: String?
+
+    private func openSearchPick() {
+        guard let path = searchPick, LibraryCatalog.shared.snapshot?.file(at: path) != nil else { return }
+        searchPick = nil
+        library.nowPlaying = LyceumPlace.url(path)
+        library.mode = .theater
+    }
+
     /// Line 015: the Continue Watching row above the Mac's library, when there is something in it.
     private func withContinueWatching(@ViewBuilder _ view: () -> some View) -> some View {
         let snapshot = LibraryCatalog.shared.snapshot
@@ -144,12 +157,24 @@ struct ContentView: View {
         }
         // REM  The Mac watches for an Apple TV running Lyceum, for Play on Apple TV and the remote window.
         .task { await TVRemote.shared.keepWatching() }
+        // LINE 016 — the library in the Mac's search (LibrarySearch.swift). A pick plays in the Theater from where it was left.
+        .task(id: LibraryCatalog.shared.snapshot?.made) {
+            if let snapshot = LibraryCatalog.shared.snapshot, snapshot.root.fileCount > 0 { await LibrarySearch.shared.update(snapshot) }
+        }
+        .onContinueUserActivity(CSSearchableItemActionType) { searchPick = LibrarySearch.path(from: $0); openSearchPick() }
+        .onChange(of: LibraryCatalog.shared.snapshot?.made) { openSearchPick() }
         // REM  E-012.1 (2): Apple Music starting stops the Theater's file (AppleMusic.swift).
         .task { AppleMusicPlayback.shared.stopOthers = { [library] in library.nowPlaying = nil } }
         #elseif os(iOS)
         // REM  ONLY THIS DEVICE NEVER LOOKS FOR A MAC (004.1): no search, so no Local Network pop-up — and none before the
         // REM  setup question is answered. Switching in Settings starts or stops the search at once (the task restarts).
         .task(id: sourceRaw) { if source == .mac { await fromMac.keepUpToDate() } }
+        // LINE 016 — the library in the system's search (LibrarySearch.swift). A pick waits for PhoneHome, which has the player.
+        .task(id: source == .mac ? fromMac.snapshot?.made : nil) {
+            if source.isDeviceOnly { await LibrarySearch.shared.clear() }
+            else if source == .mac, let snapshot = fromMac.snapshot { await LibrarySearch.shared.update(snapshot) }
+        }
+        .onContinueUserActivity(CSSearchableItemActionType) { fromMac.searchPick = LibrarySearch.path(from: $0) }
         // E-012.1: music over video reads its tags from this listing (MusicOverVideo.swift).
         .task { ScreensaverPairing.shared.library = fromMac }
         #else
