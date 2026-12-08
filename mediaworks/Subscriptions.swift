@@ -10,8 +10,9 @@
 // REM  MEDIAWORKS DOWNLOADS NOTHING. Another tool on the serving Mac fills the folder. Mediaworks reads what is there, and
 // REM  Refresh only leaves a small request file for that tool. The folder is chosen in Settings, never built in.
 // REM  THE FOLDER'S LAYOUT:
-// REM    <folder>/<Channel>/<video>             the videos
-// REM    <folder>/Playlists/YYYY MM DD.m3u      one list per day, paths relative to Playlists ("../<Channel>/<video>")
+// REM    <folder>/YYYY MM DD/<Channel - Title>  the videos, one folder per day since 2026-12-07 (it was one per channel)
+// REM    <folder>/Playlists/YYYY MM DD.m3u      one list per day, paths relative to Playlists ("../YYYY MM DD/<video>")
+// REM  The days come from the playlists, never from the folders, so any folder layout works.
 // REM    <folder>/.refresh-requests/            a file put here asks for a refresh; the tool removes it when done
 // REM    <folder>/.refresh-status               one line the tool writes when a refresh ends
 // REM  NOTHING HERE DELETES BY ITSELF: a video goes only when someone presses Delete, and then to the 30-day Lyceum Trash.

@@ -38,6 +38,17 @@ struct SubscriptionTests {
         #expect(days[1].paths == ["New Videos/Channel One/b.mp4", "New Videos/Channel One/a.mp4"])
     }
 
+    /// One folder per day, named like its playlist (the layout since 2026-12-07).
+    @Test func dayFoldersWork() throws {
+        let (root, folder) = try library()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: folder.appending(path: "2026 12 07"), withIntermediateDirectories: true)
+        try write("x", folder, "2026 12 07/Channel One - First.mp4")
+        try write("#EXTM3U\n../2026 12 07/Channel One - First.mp4\n", folder, "Playlists/2026 12 07.m3u")
+        #expect(SubscriptionFolder.days(in: folder, library: root)
+                == [SubscriptionDay(name: "2026 12 07", paths: ["New Videos/2026 12 07/Channel One - First.mp4"])])
+    }
+
     @Test func missingRepeatedAndOutsideFilesAreLeftOut() throws {
         let (root, folder) = try library()
         defer { try? FileManager.default.removeItem(at: root) }
