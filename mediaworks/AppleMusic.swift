@@ -33,6 +33,15 @@ final class AppleMusicPlayback {
     private(set) var playlists: [MusicKit.Playlist] = []
     /// Why the last load or play failed, in his words-level English — nil when all went well.
     private(set) var problem: String?
+    // REM  NOTHING PLAYED AND NOTHING SAID WHY — his report 2026-12-07 on the Apple TV (relayed by Grok). A failed play wrote its
+    // REM  reason at the TOP of the page, out of sight from a station or playlist further down. Now a failed play is an
+    // REM  alert, the picked row shows it is starting, and the page checks first whether this device can stream at all.
+    /// Why the last pick didn't play — shown as an alert.
+    var playProblem: String?
+    /// Why this device can't stream Apple Music at all (no subscription, Music app never opened) — nil when it can.
+    private(set) var cannotStream: String?
+    /// The station or playlist being started.
+    private(set) var starting: MusicItemID?
 
     /// The station or playlist playing — nil when Apple Music is stopped.
     private(set) var playingName: String?
@@ -68,6 +77,7 @@ final class AppleMusicPlayback {
         loading = true
         defer { loading = false }
         problem = nil
+        cannotStream = await Self.streamingProblem()
         do {
             let found = try await MusicLibraryRequest<MusicKit.Playlist>().response().items
             playlists = found.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -103,16 +113,35 @@ final class AppleMusicPlayback {
         return try await MusicCatalogResourceRequest<Station>(matching: \.id, equalTo: MusicItemID(id)).response().items.first
     }
 
+    /// Asks Apple whether this device's Apple ID can stream. Nil when it can, or when Apple gave no clear answer.
+    // REM  .privacyAcknowledgementRequired is Apple's name for "the Music app hasn't been opened and accepted on this device".
+    // REM  The same cause kept Tally Matrix Clock silent on one Apple TV in March 2026; opening Music there fixed it.
+    private static func streamingProblem() async -> String? {
+        do {
+            return try await MusicSubscription.current.canPlayCatalogContent ? nil
+                : "The Apple ID on this device has no active Apple Music subscription, so stations and Apple Music songs can't play here. Check the account in the Music app."
+        } catch MusicSubscription.Error.privacyAcknowledgementRequired {
+            return openMusicFirst
+        } catch {
+            return nil
+        }
+    }
+
+    private static let openMusicFirst = "Open the Music app on this device once, sign in and accept its welcome screen. Then come back here."
+
     private static func explain(_ error: Error, doing what: String) -> String {
         "Apple Music couldn't \(what). Check that this device is signed in to Apple Music and online. (\(error.localizedDescription))"
     }
 
     // MARK: Playing
 
-    func play(_ station: Station) async { await start(station.name) { $0.queue = [station] } }
-    func play(_ playlist: MusicKit.Playlist) async { await start(playlist.name) { $0.queue = [playlist] } }
+    func play(_ station: Station) async { await start(station.name, station.id) { $0.queue = [station] } }
+    func play(_ playlist: MusicKit.Playlist) async { await start(playlist.name, playlist.id) { $0.queue = [playlist] } }
 
-    private func start(_ name: String, queue: (ApplicationMusicPlayer) -> Void) async {
+    private func start(_ name: String, _ id: MusicItemID, queue: (ApplicationMusicPlayer) -> Void) async {
+        guard starting == nil else { return }
+        starting = id
+        defer { starting = nil }
         stopOthers()
         queue(player)
         do {
@@ -125,7 +154,8 @@ final class AppleMusicPlayback {
             fullScreen = true
             keepWatching()
         } catch {
-            problem = Self.explain(error, doing: "play \(name)")
+            cannotStream = await Self.streamingProblem()
+            playProblem = cannotStream ?? "\(Self.explain(error, doing: "play \(name)")) If it keeps happening, open the Music app on this device and play a song there first."
         }
     }
 
@@ -196,6 +226,11 @@ struct AppleMusicView: View {
             #endif
         }
         .task { await music.open() }
+        .alert("Apple Music Didn't Play", isPresented: Binding(get: { music.playProblem != nil }, set: { if !$0 { music.playProblem = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(music.playProblem ?? "")
+        }
     }
 
     private var lists: some View {
@@ -212,6 +247,9 @@ struct AppleMusicView: View {
                     }
                     Button("Stop", systemImage: "stop.fill") { music.stop() }
                 }
+            }
+            if let why = music.cannotStream {
+                Section { Label(why, systemImage: "exclamationmark.triangle") }
             }
             if let problem = music.problem {
                 Section { Text(problem).foregroundStyle(.secondary) }
@@ -238,7 +276,7 @@ struct AppleMusicView: View {
                     }
                     ForEach(music.playlists, id: \.id) { list in
                         Button { Task { await music.play(list) } } label: {
-                            Label(list.name, systemImage: "music.note.list")
+                            rowLabel(list.name, "music.note.list", list.id)
                         }
                     }
                 } header: {
@@ -253,7 +291,18 @@ struct AppleMusicView: View {
 
     private func stationButton(_ station: Station, label: String? = nil) -> some View {
         Button { Task { await music.play(station) } } label: {
-            Label(label ?? station.name, systemImage: "dot.radiowaves.left.and.right")
+            rowLabel(label ?? station.name, "dot.radiowaves.left.and.right", station.id)
+        }
+    }
+
+    /// The row's name, with a spinner while it is starting.
+    private func rowLabel(_ name: String, _ symbol: String, _ id: MusicItemID) -> some View {
+        HStack {
+            Label(name, systemImage: symbol)
+            if music.starting == id {
+                Spacer()
+                ProgressView().accessibilityLabel("Starting")
+            }
         }
     }
 
