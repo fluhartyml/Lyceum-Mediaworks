@@ -754,9 +754,22 @@ struct TVSettingsSheet: View {
                     Toggle("Listen Mode", isOn: $listening)
                     InfoButton("Listen Mode on — ◀︎ and ▶︎ go to the previous and next song, and ▲ and ▼ change the visualizer's colors. The remote doesn't rate songs in this mode.\n\nOff — the remote works as set below: ▲ 👍, ▼ 👎, ◀︎ ▶︎ back and ahead 5 seconds.")
                 }
+                // REM  THE WORDS ARE ON SCREEN HERE, NOT UNDER AN (i) — his ask 2026-12-07 (relayed by Grok): Media File Processing says
+                // REM  what it does right underneath, with Apple's own parts, and says that Thumbs Down makes a playlist the same as
+                // REM  Thumbs Up. Only this switch; the others keep their (i) (his 2026-10-18).
+                // REM  IN THE ROW, NOT A SECTION FOOTER: a footer can't take focus, so on the TV it ran off the bottom of this small
+                // REM  panel with no way to scroll to it (simulator, 2026-12-07). A Toggle's second Text is Apple's subtitle.
                 Section("Rating with the remote") {
-                    Toggle("Media File Processing", isOn: $processing)
-                    InfoButton("Media File Processing on — ▲ 👍 and ▼ 👎 both uncheck the file and go to the next one. Everything you rate leaves rotation, so only unrated files are left to play.\n\nOff — ▲ 👍 rates and keeps playing. ▼ 👎 unchecks the file and goes to the next one.")
+                    Toggle(isOn: $processing) {
+                        Text("Media File Processing")
+                        Text("""
+                            On: 👍 and 👎 both uncheck the file and play the next one. Hold the center button for Move to Trash.
+                            Off: only 👎 unchecks and plays the next one.
+                            Thumbs Down creates a playlist, the same as Thumbs Up.
+                            """)
+                            .font(.body)
+                            .foregroundStyle(Color.primary)   // .secondary faded the tint to near white on the focused row
+                    }
                 }
                 Section("While a video plays") {
                     NoBlackBarsToggle()
