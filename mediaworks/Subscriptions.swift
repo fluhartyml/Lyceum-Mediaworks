@@ -346,6 +346,7 @@ struct SubscriptionsSettingsSection: View {
             .disabled(library.root == nil)
             .info("A folder inside your library that another tool fills with new videos. Its Playlists folder holds one .m3u list per day, and every device shows those days under Subscriptions, newest first.\n\nCheck for New Videos leaves a request file in the folder's .refresh-requests folder for that tool. Mediaworks downloads no videos itself.\n\nPodcasts you add under Subscriptions are downloaded by this Mac into the same folder, once an hour while Mediaworks is open.\n\nStop Using It only hides Subscriptions; nothing in the folder is touched.")
             if let problem { Text(problem).foregroundStyle(.secondary) }
+            if keeper.path != nil { KeepSubscriptionsPicker() }
         } header: {
             Text("Subscriptions").font(.lyceumHeadline)
         }

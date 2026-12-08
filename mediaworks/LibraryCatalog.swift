@@ -132,6 +132,7 @@ final class LibraryCatalog {
             PodcastKeeper.shared.checkIfDue(folder: feed)
             await readMissingTags(in: tree, under: root, report: report)
             sortOldThumbsUp()
+            await SubscriptionKeeper.shared.tidy(library: store)   // line 020 (KeepSubscriptions.swift)
             try? await Task.sleep(for: .seconds(300))
         }
     }
