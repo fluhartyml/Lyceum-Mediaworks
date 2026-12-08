@@ -121,6 +121,7 @@ final class LibraryCatalog {
         self.store = store
         self.report = report
         loadPlaylistFiles()
+        ManualOrder.shareOld()
         if LibraryPartner.shared.thisMacServes { announce() }
         SubscriptionKeeper.shared.resume(library: root)
         while !Task.isCancelled {
@@ -230,6 +231,7 @@ final class LibraryCatalog {
         own.serverBuild = "\(BuildStamp.number) · \(BuildStamp.commit)"
         own.claimsMaster = LibraryPartner.shared.thisMacIsMaster ? true : nil
         own.subscriptions = SubscriptionKeeper.shared.feed(found.days, library: running)
+        own.orders = FolderOrderStore.shared.all
         ownSnapshot = own
         ownPayload = (try? LibraryCache.encoder.encode(own)) ?? Data()
         republishMerged()
@@ -254,10 +256,50 @@ final class LibraryCatalog {
         // E-012.1 — his music-over-video tags go to every device with the listing (MusicOverVideo.swift).
         let pairing = ScreensaverPairing.shared.saved
         merged.pairing = pairing.tags.isEmpty && pairing.pruned.isEmpty ? nil : pairing
+        // LINE 012 — the newest order for each folder, from every server, kept here too so one server down loses none.
+        for slice in partner.slices { FolderOrderStore.shared.take(slice.snapshot.orders ?? [:]) }
+        let orders = FolderOrderStore.shared.all
+        merged.orders = orders
+        merged.root = FolderOrders.applied(orders, to: merged.root)
         snapshot = merged
         guard let data = try? LibraryCache.encoder.encode(merged) else { return }
         payload = data
         try? data.write(to: LibraryCache.fileURL, options: .atomic)
+    }
+
+    // MARK: His own order for a folder (line 012, FolderOrder.swift)
+
+    /// The stored orders changed: the other servers and every device get them.
+    private func ordersChanged() {
+        if var own = ownSnapshot {
+            own.orders = FolderOrderStore.shared.all
+            ownSnapshot = own
+            ownPayload = (try? LibraryCache.encoder.encode(own)) ?? Data()
+        }
+        republishMerged()
+        saveToCloudSoon()
+    }
+
+    /// The library path of a folder shown in a Mac pane, on the drive or under the Lyceum — nil outside the library.
+    func orderPath(_ folder: URL) -> String? {
+        if LyceumPlace.isInside(folder) { return LyceumPlace.relative(folder) }
+        if let running, folder.standardizedFileURL.path == running.standardizedFileURL.path { return "" }
+        return relative(folder)
+    }
+
+    /// A new order made on this Mac. A Mac that is not a server passes it to the servers.
+    func setOrder(_ path: String, _ names: [String]) {
+        let order = FolderOrder(names: names, changed: .now)
+        guard FolderOrderStore.shared.take([path: order]) else { return }
+        ordersChanged()
+        let partner = LibraryPartner.shared
+        guard !partner.thisMacServes else { return }
+        let request = CacheRequest(op: .setOrder, path: path, device: Host.current().localizedName ?? "Mac", picture: try? JSONEncoder().encode(order))
+        Task {
+            for server in partner.servers where await partner.ask(request, to: server) == nil {
+                report("\(server) did not respond, so it does not have the new order of “\((path as NSString).lastPathComponent)” yet")
+            }
+        }
     }
 
     // MARK: The iCloud copy (platforms 002a)
@@ -334,7 +376,7 @@ final class LibraryCatalog {
     // REM  the marks (Marks.json), puts them in the cache, and every device sees them on its next look. Nothing is deleted.
     private func apply(_ request: CacheRequest) {
         guard let path = request.path, !path.isEmpty,
-              ![.get, .file, .setTags, .trash, .getOwn, .takeIn, .renameFolder, .playlistFromFolder, .sendCheck, .sendIn, .sendReplace, .marksPatch, .importRegister, .importList, .importHold, .renameFile, .newFolder, .moveItem, .refreshSubscriptions, .addPodcast, .removePodcast].contains(request.op) else { return }
+              ![.get, .file, .setTags, .trash, .getOwn, .takeIn, .renameFolder, .playlistFromFolder, .sendCheck, .sendIn, .sendReplace, .marksPatch, .importRegister, .importList, .importHold, .renameFile, .newFolder, .moveItem, .refreshSubscriptions, .addPodcast, .removePodcast, .setOrder].contains(request.op) else { return }
         if request.op == .renamePlaylist {
             // REM  A bad or taken name is refused before anything is recorded.
             guard let newName = request.newName?.trimmingCharacters(in: .whitespaces), Self.validName(newName),
@@ -376,7 +418,7 @@ final class LibraryCatalog {
             saveChanges()
         }
         switch request.op {
-        case .get, .file, .setTags, .trash, .getOwn, .takeIn, .renameFolder, .playlistFromFolder, .sendCheck, .sendIn, .sendReplace, .marksPatch, .importRegister, .importList, .importHold, .renameFile, .newFolder, .moveItem, .setPairing, .refreshSubscriptions, .addPodcast, .removePodcast: return
+        case .get, .file, .setTags, .trash, .getOwn, .takeIn, .renameFolder, .playlistFromFolder, .sendCheck, .sendIn, .sendReplace, .marksPatch, .importRegister, .importList, .importHold, .renameFile, .newFolder, .moveItem, .setPairing, .refreshSubscriptions, .addPodcast, .removePodcast, .setOrder: return
         case .check: unchecked.remove(path)
         case .uncheck: unchecked.insert(path)
         case .thumbsUp:
@@ -506,6 +548,7 @@ final class LibraryCatalog {
         var changed = false
         for (from, to) in moves {
             guard let old = relative(from), let new = relative(to) else { continue }
+            if FolderOrderStore.shared.replace(FolderOrders.itemRenamed(FolderOrderStore.shared.all, from: old, to: new)) { changed = true }
             PlayPositions.shared.moved(from: old, to: new)
             if unchecked.remove(old) != nil { unchecked.insert(new); changed = true }
             for (name, list) in playlists where list.contains(old) {
@@ -872,6 +915,7 @@ final class LibraryCatalog {
         func moved(_ p: String) -> String { p.hasPrefix(old + "/") ? new + String(p.dropFirst(old.count)) : p }
         unchecked = Set(unchecked.map(moved))
         for (name, list) in playlists { playlists[name] = list.map(moved) }
+        FolderOrderStore.shared.replace(FolderOrders.folderMoved(FolderOrderStore.shared.all, from: old, to: new))
         saveMarksAndPublish()
     }
 
@@ -1128,6 +1172,12 @@ final class LibraryCatalog {
                 if let data = request.picture, let pairing = try? JSONDecoder().decode(MusicPairing.self, from: data) {
                     ScreensaverPairing.shared.replace(pairing)
                 }
+                connection.send(content: Framing.frame(payload), completion: .contentProcessed { _ in connection.cancel() })
+                return
+            }
+            if request.op == .setOrder {
+                if let path = request.path, let order = request.picture.flatMap({ try? JSONDecoder().decode(FolderOrder.self, from: $0) }),
+                   FolderOrderStore.shared.take([path: order]) { ordersChanged() }
                 connection.send(content: Framing.frame(payload), completion: .contentProcessed { _ in connection.cancel() })
                 return
             }

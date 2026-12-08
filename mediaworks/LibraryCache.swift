@@ -102,6 +102,8 @@ nonisolated struct LibrarySnapshot: Codable, Sendable {
     /// The subscriptions folder's days and refresh (Subscriptions.swift) — nil when no server has one chosen, or from a
     /// Mac older than build 312, which never sent it.
     var subscriptions: SubscriptionFeed?
+    /// His own order for folders, by library path (FolderOrder.swift) — `root` is already in it. Nil from a Mac older than 327.
+    var orders: [String: FolderOrder]?
 }
 
 /// One follower's change to the master's checkmarks and playlists — adds and removes only, so a change made while the master
@@ -180,8 +182,9 @@ nonisolated struct CacheRequest: Codable, Sendable, Hashable {
     /// `setPairing` (path = "", picture = a JSON MusicPairing) — music over video's tags and pairings, set on a device (E-012.1).
     /// `refreshSubscriptions` — leave a request for the tool that fills the subscriptions folder (Subscriptions.swift).
     /// `addPodcast` / `removePodcast` (picture = a JSON PodcastShow) — the shows Subscriptions follows (Podcasts.swift).
+    /// `setOrder` (path = the folder, picture = a JSON FolderOrder) — his own order for a folder (FolderOrder.swift).
     /// `marksPatch` (picture = a JSON MarksPatch) — a follower's change to the master's checkmarks and playlists (MasterMarks).
-    enum Op: String, Codable, Sendable { case get, check, uncheck, thumbsUp, thumbsDown, file, setTags, trash, unthumb, renamePlaylist, checkAll, addToPlaylist, removeFromPlaylist, getOwn, takeIn, renameFolder, playlistFromFolder, deletePlaylist, uncheckAll, checkFolder, uncheckFolder, sendCheck, sendIn, sendReplace, marksPatch, importRegister, importList, importHold, renameFile, newFolder, moveItem, setPairing, refreshSubscriptions, addPodcast, removePodcast }
+    enum Op: String, Codable, Sendable { case get, check, uncheck, thumbsUp, thumbsDown, file, setTags, trash, unthumb, renamePlaylist, checkAll, addToPlaylist, removeFromPlaylist, getOwn, takeIn, renameFolder, playlistFromFolder, deletePlaylist, uncheckAll, checkFolder, uncheckFolder, sendCheck, sendIn, sendReplace, marksPatch, importRegister, importList, importHold, renameFile, newFolder, moveItem, setPairing, refreshSubscriptions, addPodcast, removePodcast, setOrder }
     var op: Op
     /// The file, relative to the library root ("Music Videos/Rock/1990s/Queensryche - Silent Lucidity.mp4").
     var path: String?
@@ -265,6 +268,8 @@ nonisolated enum LibraryCache {
     static let relayBuild = 208
     /// A server renames a file in the Lyceum from build 210 on (Commander in the Lyceum; the info card asks it too).
     static let renameFileBuild = 210
+    /// A server keeps folder orders for every device from build 327 on (FolderOrder.swift).
+    static let folderOrderBuild = 327
     /// The Bonjour service the Mac announces on the home network.
     static let serviceType = "_lyceum._tcp"
 
@@ -454,6 +459,9 @@ nonisolated extension LibrarySnapshot {
         }
         guard let path = request.path else { return copy }
         switch request.op {
+        case .setOrder:
+            guard let order = request.picture.flatMap({ try? JSONDecoder().decode(FolderOrder.self, from: $0) }) else { return copy }
+            return copy.ordering(path, order)
         case .setPairing:
             // E-012.1 — the whole set replaces the old one.
             copy.pairing = request.picture.flatMap { try? JSONDecoder().decode(MusicPairing.self, from: $0) }

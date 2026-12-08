@@ -20,6 +20,8 @@ import Foundation
 // REM  NEVER a file written into his media folders. WHY: Infuse, Jellyfin and Finder all read those
 // REM  folders, and a stray sidecar file is clutter he did not ask for (and on a read-only share it
 // REM  would fail). The cost: the order stays on this Mac. Exporting a playlist is how it travels.
+// REM  SINCE 2026-12-08 (line 012) a folder IN THE LIBRARY keeps its order with the servers, for every device (FolderOrder.swift).
+// REM  This file still holds the order of folders outside the library.
 // REM
 // REM  ITEMS HE HAS NOT PLACED YET (new arrivals) go at the END, in name order — never shuffled into
 // REM  the middle of an order he built. Items that are gone are simply dropped from the list.
@@ -53,7 +55,7 @@ enum ManualOrder {
 
     /// Lays his saved order over a listing that arrives in name order.
     static func apply(_ entries: [FolderEntry], in folder: URL) -> [FolderEntry] {
-        guard let names = all[key(folder)], !names.isEmpty else { return entries }
+        guard let names = shared(folder) ?? all[key(folder)], !names.isEmpty else { return entries }
         let rank = Dictionary(names.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
         let placed = entries.filter { rank[$0.name] != nil }.sorted { rank[$0.name]! < rank[$1.name]! }
         let unplaced = entries.filter { rank[$0.name] == nil }
@@ -62,8 +64,33 @@ enum ManualOrder {
 
     /// Saves the order on screen as his order for this folder.
     static func save(_ entries: [FolderEntry], in folder: URL) {
+        #if os(macOS)
+        if let path = LibraryCatalog.shared.orderPath(folder) { LibraryCatalog.shared.setOrder(path, entries.map(\.name)); return }
+        #endif
         all[key(folder)] = entries.map(\.name)
     }
+
+    /// The order every device shares, for a folder in the library.
+    private static func shared(_ folder: URL) -> [String]? {
+        #if os(macOS)
+        LibraryCatalog.shared.orderPath(folder).flatMap { FolderOrderStore.shared.all[$0]?.names }
+        #else
+        nil
+        #endif
+    }
+
+    #if os(macOS)
+    /// Orders made before they were shared go to every device. Dated long ago, so any change made since wins.
+    static func shareOld() {
+        var old: [String: FolderOrder] = [:]
+        for (folder, names) in all where !names.isEmpty {
+            if let path = LibraryCatalog.shared.orderPath(URL(fileURLWithPath: folder, isDirectory: true)) {
+                old[path] = FolderOrder(names: names, changed: Date(timeIntervalSince1970: 0))
+            }
+        }
+        FolderOrderStore.shared.take(old)
+    }
+    #endif
 
     /// A rename keeps the item in its place.
     static func renamed(_ old: URL, to new: URL) {

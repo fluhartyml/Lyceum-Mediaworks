@@ -155,6 +155,68 @@ final class mediaworksUITests: XCTestCase {
     }
     #endif
 
+    // REM  YOUR OWN ORDER FOR A FOLDER (line 012, FolderOrder.swift): press and hold moves a file, Edit is there, Sort by Name goes back.
+    #if os(iOS)
+    @MainActor
+    func testAFolderKeepsYourOrder() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "mac"]
+        app.launch()
+        func row(_ name: String) -> XCUIElement { app.staticTexts[name].firstMatch }
+        XCTAssertTrue(app.buttons["Library"].firstMatch.waitForExistence(timeout: 30))
+        app.buttons["Library"].firstMatch.tap()
+        XCTAssertTrue(row("New Videos").waitForExistence(timeout: 5))
+        row("New Videos").tap()
+        XCTAssertTrue(row("Channel").waitForExistence(timeout: 5))
+        audit("A folder", app)   // here, where no row runs under Apple's glass tab bar, which fails its contrast check
+        row("Channel").tap()
+        let boats = row("Boats at Sunrise"), short = row("A Short One")
+        XCTAssertTrue(boats.waitForExistence(timeout: 5))
+        XCTAssertLessThan(short.frame.minY, boats.frame.minY)
+        boats.press(forDuration: 1.2)
+        let up = app.buttons["Move Up"].firstMatch
+        XCTAssertTrue(up.waitForExistence(timeout: 5), "No Move Up")
+        snap("1 Menu", app)
+        up.tap()
+        sleep(1)
+        XCTAssertGreaterThan(short.frame.minY, boats.frame.minY, "Move Up did not move it")
+        snap("2 Moved", app)
+        app.buttons["Edit"].firstMatch.tap()
+        sleep(1)
+        snap("3 Edit", app)
+        app.buttons["Done"].firstMatch.tap()
+        app.buttons["sortByName"].firstMatch.tap()
+        sleep(1)
+        XCTAssertLessThan(short.frame.minY, boats.frame.minY, "Sort by Name did not go back")
+        XCTAssertFalse(app.buttons["sortByName"].exists)
+    }
+    #endif
+
+    #if os(tvOS)
+    @MainActor
+    func testTVFolderKeepsYourOrder() throws {
+        let app = XCUIApplication(), remote = XCUIRemote.shared
+        app.launchArguments += ["-iconBadgeAsked", "YES"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 30))
+        func focused(_ name: String) -> Bool {
+            app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true AND label CONTAINS %@", name)).firstMatch.exists
+        }
+        func go(_ name: String) { for _ in 0..<14 where !focused(name) { remote.press(.down); usleep(600_000) }; XCTAssertTrue(focused(name), "Can't reach \(name)") }
+        go("New Videos"); remote.press(.select); sleep(2)
+        go("Channel"); remote.press(.select); sleep(2)
+        go("A Short One")
+        if !focused("Boats") { remote.press(.right); sleep(1) }   // from the checkbox to the file, if the focus landed there
+        remote.press(.select, forDuration: 1.5); sleep(1)
+        snap("1 Menu", app)
+        XCTAssertTrue(app.descendants(matching: .any)["Move Down"].firstMatch.exists, "No Move Down")
+        for _ in 0..<4 { remote.press(.down); usleep(600_000) }   // Info, Uncheck, Genre…, Watchlists…, Move Down
+        remote.press(.select); sleep(2)
+        snap("2 Moved", app)
+        XCTAssertGreaterThan(app.staticTexts["A Short One"].firstMatch.frame.minY, app.staticTexts["Boats at Sunrise"].firstMatch.frame.minY, "Move Down did not move it")
+    }
+    #endif
+
     // REM  PLAY ON (line 011): this iPhone test and testTVAllowsAndPlays run at the same time, on two simulators. PLAY_ON names the
     // REM  simulator's Apple TV; without it both are skipped, so a run can never pick a real Apple TV on the network.
     #if os(iOS)

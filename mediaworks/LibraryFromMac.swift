@@ -120,6 +120,16 @@ final class MacLibrary {
         Task { await fetch() }
     }
 
+    /// The serving Mac keeps folder orders (line 012).
+    var keepsOrders: Bool {
+        (snapshot?.serverBuild?.split(separator: " ").first.flatMap { Int($0) } ?? 0) >= LibraryCache.folderOrderBuild
+    }
+
+    /// His own order for a folder, sent to every device through the Mac. Empty = by name.
+    func setOrder(_ path: String, _ names: [String]) {
+        send(CacheRequest(op: .setOrder, path: path, picture: try? JSONEncoder().encode(FolderOrder(names: names, changed: .now))))
+    }
+
     /// Waits until the Mac has taken this file's waiting changes, up to `seconds` — true when it has.
     func waitUntilTaken(_ path: String, seconds: Double = 10) async -> Bool {
         let end = Date.now.addingTimeInterval(seconds)
@@ -760,6 +770,11 @@ private struct CachedFolderList: View {
                     }
                 }
             }
+            // LINE 012 — the way back from his own order.
+            if canOrder, let names = library.snapshot?.orders?[path]?.names, !names.isEmpty {
+                Button { library.setOrder(path, []) } label: { Label("Sort by Name", systemImage: "textformat") }
+                    .accessibilityIdentifier("sortByName")
+            }
             ForEach(shownFolders) { sub in
                 NavigationLink {
                     CachedFolderList(folder: sub, path: join(sub.name), mediaOnly: mediaOnly).tvFooter()
@@ -776,14 +791,20 @@ private struct CachedFolderList: View {
                             .foregroundStyle(.secondary).monospacedDigit()
                     }
                 }
+                .contextMenu { if canOrder { MoveButtons(step: step(sub.name, in: shownFolders.map(\.name))) } }
             }
+            .onMove(perform: canOrder ? { from, to in move(shownFolders.map(\.name), from, to) } : nil)
             ForEach(shownFiles) { file in
                 FileLink(path: join(file.name), fallback: file, showsCheckbox: !mediaOnly, focus: $focusedFile, onLeave: {
                     let gone = join(file.name)
                     if let next = neighbor(of: gone) { leaving = (gone, next) }
-                })
+                }, step: canOrder ? step(file.name, in: shownFiles.map(\.name)) : nil)
             }
+            .onMove(perform: canOrder ? { from, to in move(shownFiles.map(\.name), from, to) } : nil)
         }
+        #if os(iOS)
+        .toolbar { if canOrder, shownFolders.count > 1 || shownFiles.count > 1 { ToolbarItem(placement: .topBarTrailing) { EditButton() } } }
+        #endif
         .onChange(of: shownMedia) {
             guard let leaving, !shownMedia.contains(leaving.gone) else { return }
             focusedFile = leaving.next
@@ -800,6 +821,21 @@ private struct CachedFolderList: View {
     }
 
     private func join(_ name: String) -> String { path.isEmpty ? name : path + "/" + name }
+
+    // REM  HIS OWN ORDER, line 012 (FolderOrder.swift): press and hold for Move Up / Move Down, or Edit and drag on iPhone and iPad.
+    // REM  In Lyceum Library only: Lyceum Media shows part of a folder, and follows the order set here.
+    private var canOrder: Bool { !mediaOnly && library.keepsOrders }
+
+    private func move(_ names: [String], _ from: IndexSet, _ to: Int) {
+        var names = names
+        names.move(fromOffsets: from, toOffset: to)
+        library.setOrder(path, FolderOrders.placing(names, in: folder, was: library.snapshot?.orders?[path]?.names ?? []))
+    }
+
+    private func step(_ name: String, in names: [String]) -> RowStep {
+        let i = names.firstIndex(of: name) ?? 0
+        return RowStep(up: i > 0 ? { move(names, [i], i - 1) } : nil, down: i + 1 < names.count ? { move(names, [i], i + 2) } : nil)
+    }
 
     /// The file to land on when this one leaves: the next one down, or the one above if it was last.
     private func neighbor(of gone: String) -> String? {
@@ -1136,6 +1172,27 @@ extension View {
     }
 }
 
+/// One place up or down in a folder; nil at the end of the list.
+struct RowStep {
+    var up: (() -> Void)?
+    var down: (() -> Void)?
+}
+
+struct MoveButtons: View {
+    let step: RowStep
+
+    var body: some View {
+        #if os(tvOS)
+        // The TV's menu is words only.
+        if let up = step.up { Button("Move Up", action: up) }
+        if let down = step.down { Button("Move Down", action: down) }
+        #else
+        if let up = step.up { Button(action: up) { Label("Move Up", systemImage: "arrow.up") } }
+        if let down = step.down { Button(action: down) { Label("Move Down", systemImage: "arrow.down") } }
+        #endif
+    }
+}
+
 /// One file's row: its checkmark (tap to change) and a link to its page.
 struct FileLink: View {
     let path: String
@@ -1153,6 +1210,8 @@ struct FileLink: View {
     var removal: (label: String, action: () -> Void)? = nil
     /// Mark as Watched or Mark as New, in Subscriptions (WatchMarks.swift).
     var watch: (label: String, action: () -> Void)? = nil
+    /// Move Up and Move Down, in a folder (FolderOrder.swift).
+    var step: RowStep? = nil
     @Environment(MacLibrary.self) private var library
 
     private var file: CachedFile { library.snapshot?.file(at: path) ?? fallback }
@@ -1215,6 +1274,7 @@ struct FileLink: View {
                 // REM  Mac — because only the Mac deletes instantly (platforms 003b).
                 // REM  ASKS FIRST unless Instant Delete is on — his word 2026-12-07 (InstantDelete.swift). Until then it never asked
                 // REM  (his 2026-10-28 "since the delete isnt instant remove the are you sure").
+                if let step { MoveButtons(step: step) }
                 Button("Move to Folder…") { onLeave?(); moving = true }
                 Button("Move to Trash", role: .destructive) { if instantDelete { trash() } else { confirmTrash = true } }
             }
@@ -1290,6 +1350,7 @@ struct FileLink: View {
         }
         .contextMenu {
             if let removal { Button(removal.label) { removal.action() } }
+            if let step { MoveButtons(step: step) }
             // REM  MOVE TO FOLDER ON iPHONE AND iPAD — his ask 2026-12-07 (MoveToFolderSheet.swift). Your own videos are not in
             // REM  the library until they arrive, so there is nothing to move yet.
             if !MyVideos.isOwn(path) { Button { onLeave?(); moving = true } label: { Label("Move to Folder…", systemImage: "folder") } }
