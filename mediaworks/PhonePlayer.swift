@@ -4,21 +4,14 @@
 //
 //  iPhone and iPad: Library and Theater as two swipeable pages, and the full-screen player for this device's copies.
 //
-// REM  HIS DESIGN, 2026-10-10 (platforms P01–P09, every line LOCKED):
-// REM  · P01 "i want theater and library to be swipable between the two" — two pages side by side.
-// REM  · P02 a playing video is full screen, nothing on top until touched.
-// REM  · P03 LONG PRESS = landscape while the phone stays rotation-locked in portrait: "i keep my iphone locked in portrait
-// REM    but i like watching videos in landscape ... i may only watch one or two videos a week." Leaving the video puts the
-// REM    app back in portrait; the phone's own lock is never touched.
-// REM  · P04 a quick tap shows the controls · P07 the remote's six buttons |< << ■ ▶︎/❚❚ >> >| plus a thin scrubber,
-// REM    hiding again after ~3 s · P05/P08 👍/👎 in a top corner of that overlay, flashing large when tapped.
-// REM  · P06 the page swipe is off while a video is full screen; SWIPE DOWN leaves it · P09 double-tap left/right = 10 s.
-// REM  It plays what is ON THIS DEVICE (the synced copy, 002c). Streaming from the Mac (N05) is not built yet.
+// REM  HIS DESIGN, 2026-10-10 (platforms P01–P09) was our own full-screen player with its own gestures. Since line 027
+// REM  (2026-12-08, "apple trumps the custom code") the player is Apple's: PlayerScreen.swift.
 //
 
 #if os(iOS)
 import SwiftUI
 import AVFoundation
+import UniformTypeIdentifiers
 
 /// What is playing on this device, and the files Next and Previous step through.
 @MainActor
@@ -38,6 +31,19 @@ final class PhonePlayer {
     @ObservationIgnored let stats = PlaybackStats()
     private(set) var isPlaying = false
     @ObservationIgnored private var endObserver: NSObjectProtocol?
+    // REM  027: Apple's controls (and AirPlay, and a phone call) pause the player themselves, so `isPlaying` follows the player.
+    // REM  Not while a video is getting its head start: the player is paused then, but it is on its way.
+    @ObservationIgnored private var isStarting = false
+    @ObservationIgnored private var statusWatch: NSKeyValueObservation?
+
+    init() {
+        statusWatch = player.observe(\.timeControlStatus) { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                guard let self, !self.isStarting else { return }
+                self.isPlaying = self.player.timeControlStatus != .paused
+            }
+        }
+    }
     /// Where each file was left (PlayPositions.swift).
     @ObservationIgnored private var keeperMade: PositionKeeper?
     private var keeper: PositionKeeper {
@@ -48,6 +54,11 @@ final class PhonePlayer {
     }
 
     var current: String? { order.current }
+
+    /// A song, by the Mac's listing or by its own name.
+    // REM  Only This Device has no listing from the Mac, so a song there was taken for a video and Apple's player showed its
+    // REM  QuickTime logo (simulator, 2026-12-08). It gets its own screen and a visualizer like any other song.
+    private(set) var isSong = false
 
     /// Why the last Play did not start — shown on the Theater page.
     private(set) var problem: String?
@@ -80,7 +91,9 @@ final class PhonePlayer {
         keeper.leave()
         AppleMusicPlayback.shared.yield()
         // REM  E-012.1 — a song gets a screensaver behind it; a video plays alone.
-        if let song = ScreensaverPairing.shared.song(path) { saver.start(info: song.info) } else { saver.stop() }
+        let song = ScreensaverPairing.shared.song(path)
+        isSong = song != nil || UTType(filenameExtension: (path as NSString).pathExtension)?.conforms(to: .audio) == true
+        if isSong { saver.start(info: song?.info) } else { saver.stop() }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         // REM  YOUR OWN VIDEOS (amber 004.1, his 2026-11-09 "videos i put on my self should play") play from My Videos.
@@ -107,12 +120,14 @@ final class PhonePlayer {
             MainActor.assumeIsolated { self.advance(ended: true) }
         }
         isPlaying = true
+        isStarting = true
         Task {
             await keeper.resume(path, for: item)
             // REM  THE HEAD START — his ask 2026-11-09, every client (StartBuffer.swift).
             await StartBuffer.fill(item, player: player)
-            guard player.currentItem === item, isPlaying else { return }
-            player.play()
+            guard player.currentItem === item else { return }      // another one is starting now
+            isStarting = false
+            if isPlaying { player.play() }
         }
     }
 
@@ -151,6 +166,7 @@ final class PhonePlayer {
         player.pause()
         player.seek(to: .zero)
         saver.stop()
+        isStarting = false
         isPlaying = false
         fullScreen = false
     }
@@ -413,228 +429,5 @@ private struct RemotePanel: View {
         withAnimation { flash = symbol }
         Task { try? await Task.sleep(for: .seconds(0.8)); withAnimation { flash = nil } }
     }
-}
-
-// MARK: - Full screen
-
-struct FullScreenPlayer: View {
-    @Environment(PhonePlayer.self) private var player
-    @Environment(MacLibrary.self) private var library
-    @State private var controls = false
-    @State private var hideTask: Task<Void, Never>?
-    @State private var landscape = false
-    @State private var flash: String?
-    @State private var position: Double = 0
-    @State private var length: Double = 1
-    @State private var scrubbing = false
-    @State private var drag: CGFloat = 0
-    /// How far the video has followed a sideways swipe (👍 / 👎).
-    @State private var slide: CGFloat = 0
-    private var modes: PlayModes { .shared }
-
-    var body: some View {
-        GeometryReader { space in
-            ZStack {
-                Color.black.ignoresSafeArea()
-                PlayerLayer(player: player.player).ignoresSafeArea()
-                // E-012.1: a song's screensaver, with the song's name at the bottom while the controls are hidden.
-                if player.saver.isShowing {
-                    ZStack(alignment: .bottomLeading) {
-                        SongBackdrop(saver: player.saver).ignoresSafeArea()   // E-014: a screensaver or a visualizer
-                        if !controls, let current = player.current {
-                            Text(((current as NSString).lastPathComponent as NSString).deletingPathExtension)
-                                .font(.lyceumTitle).foregroundStyle(.white)
-                                .shadow(color: .black, radius: 6)
-                                .padding(24)
-                        }
-                    }
-                    .allowsHitTesting(false)
-                }
-                BufferingBadge()
-                // Double-tap halves (P09) and the single tap (P04) — one layer, so each gesture has the whole screen.
-                HStack(spacing: 0) {
-                    tapZone(back: true)
-                    tapZone(back: false)
-                }
-                if controls { overlay }
-                if let flash {
-                    Text(flash).font(.system(size: 120)).transition(.scale.combined(with: .opacity))
-                }
-            }
-            .offset(x: slide, y: max(0, drag))
-            // P06: swipe down leaves the full-screen video.
-            // REM  SWIPE RIGHT 👍, SWIPE LEFT 👎 — his words, 2026-10-17, about the corner buttons: "that is too intense i just
-            // REM  want to swipr right or swipe left to thumbs up or thumbs down". Sideways must clearly beat up-and-down, so a
-            // REM  slanted swipe down still closes the video.
-            // REM  THE VIDEO MOVES WITH THE FINGER, AND A RATED ONE GOES — his catch, 2026-10-17: "it doesnt move or animate a
-            // REM  swipe and it accepts the thumbs down without the animation feedback after accepting thumbs up or thumbs
-            // REM  down it is upposed to uncheck and move to the next song". Sideways follows the finger; past the line the
-            // REM  video slides off that side, the rating goes to the Mac, the file is unchecked, and the next one slides in.
-            // REM  (The TV's ▲/▼ with Media File Processing on.)
-            .gesture(DragGesture(minimumDistance: 30)
-                .onChanged { value in
-                    let across = value.translation.width, down = value.translation.height
-                    if abs(across) > abs(down) { slide = across; drag = 0 }
-                    else if down > 0 && abs(across) < 80 { drag = down; slide = 0 }
-                }
-                .onEnded { value in
-                    let across = value.translation.width, down = value.translation.height
-                    if abs(across) > 80 && abs(across) > abs(down) * 2, let path = player.current {
-                        rate(up: across > 0, path, width: space.size.width)
-                    } else {
-                        if down > space.size.height * 0.2 && abs(across) < 80 { leave() }
-                        withAnimation(.spring(duration: 0.25)) { slide = 0 }
-                    }
-                    withAnimation { drag = 0 }
-                })
-            // P03: long press flips landscape / portrait, whatever the phone's own rotation lock says.
-            .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in setLandscape(!landscape) })
-        }
-        .statusBarHidden()
-        .persistentSystemOverlays(.hidden)
-        .task {
-            // The scrubber follows the video twice a second.
-            while !Task.isCancelled {
-                if !scrubbing {
-                    position = player.player.currentTime().seconds.isFinite ? player.player.currentTime().seconds : 0
-                    if let total = player.player.currentItem?.duration.seconds, total.isFinite, total > 0 { length = total }
-                }
-                try? await Task.sleep(for: .milliseconds(500))
-            }
-        }
-        .onDisappear { setLandscape(false) }
-    }
-
-    private func tapZone(back: Bool) -> some View {
-        Color.clear
-            .contentShape(Rectangle())
-            .onTapGesture(count: 2) { player.skip(back ? -10 : 10); show(flash: back ? "⏪" : "⏩") }
-            // REM  ONE TAP BRINGS THE CONTROLS; WITH THEM UP, A TAP ANYWHERE PAUSES OR PLAYS — his words, 2026-10-17: "tap once to
-            // REM  bring up controls and tap anywhere to pause or play". Paused, the controls stay up; playing, they hide after ~3 s.
-            .onTapGesture {
-                guard controls else { showControls(); return }
-                player.togglePlay()
-                show(flash: player.isPlaying ? "▶︎" : "⏸︎")
-                if player.isPlaying { showControls() } else { hideTask?.cancel() }
-            }
-    }
-
-    /// The overlay a tap brings up: 👍/👎 top corner, the six buttons and the scrubber at the bottom.
-    private var overlay: some View {
-        VStack {
-            HStack {
-                Button { leave() } label: { Image(systemName: "chevron.down") }
-                    .accessibilityLabel("Close the video")
-                Spacer()
-                // REM  SHUFFLE and REPEAT (2026-10-14) — his "play them at random shuffle repeat one or all". Lit when on;
-                // REM  Repeat steps Off → All → One.
-                Button { player.setShuffle(!modes.shuffle); showControls() } label: {
-                    Image(systemName: "shuffle").foregroundStyle(modes.shuffle ? Color.accentColor : .white.opacity(0.5))
-                }
-                .accessibilityLabel(modes.shuffle ? "Shuffle on" : "Shuffle off")
-                Button { modes.repeatMode = modes.repeatMode.next; showControls() } label: {
-                    Image(systemName: modes.repeatMode.symbol).foregroundStyle(modes.repeatMode == .off ? .white.opacity(0.5) : Color.accentColor)
-                }
-                .accessibilityLabel(modes.repeatMode.title)
-                if let path = player.current {
-                    Button { library.change(.thumbsUp, path); show(flash: "👍") } label: { Image(systemName: "hand.thumbsup") }
-                        .accessibilityLabel("Thumbs up")
-                    Button { library.change(.thumbsDown, path); show(flash: "👎") } label: { Image(systemName: "hand.thumbsdown") }
-                        .accessibilityLabel("Thumbs down")
-                }
-            }
-            .font(.system(size: 28))
-            .padding(20)
-            Spacer()
-            VStack(spacing: 14) {
-                Slider(value: $position, in: 0...max(length, 1)) { editing in
-                    scrubbing = editing
-                    if !editing { player.player.seek(to: CMTime(seconds: position, preferredTimescale: 600)) }
-                    showControls()
-                }
-                .tint(.white)
-                HStack(spacing: 30) {
-                    Button { player.previous(); showControls() } label: { Image(systemName: "backward.end.fill") }
-                        .accessibilityLabel("Previous")
-                    Button { player.skip(-10); showControls() } label: { Image(systemName: "backward.fill") }
-                        .accessibilityLabel("Rewind")
-                    Button { leave(stop: true) } label: { Image(systemName: "stop.fill") }
-                        .accessibilityLabel("Stop")
-                    Button { player.togglePlay(); showControls() } label: { Image(systemName: player.isPlaying ? "pause.fill" : "play.fill") }
-                        .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
-                    Button { player.skip(10); showControls() } label: { Image(systemName: "forward.fill") }
-                        .accessibilityLabel("Fast forward")
-                    Button { player.next(); showControls() } label: { Image(systemName: "forward.end.fill") }
-                        .accessibilityLabel("Next")
-                }
-                .font(.system(size: 30))
-            }
-            .padding(24)
-            // REM  LIQUID GLASS (roadmap 015, LOCKED: "Liquid Glass front end") — the control strip floats on glass, as
-            // REM  Apple's own player does, instead of a flat dark band; a light dark tint keeps white controls readable
-            // REM  over a bright picture.
-            .glassEffect(.regular.tint(.black.opacity(0.25)), in: .rect(cornerRadius: 28))
-            .padding(.horizontal, 12)
-            .padding(.bottom, 8)
-        }
-        .foregroundStyle(.white)
-        .buttonStyle(.plain)
-    }
-
-    private func showControls() {
-        controls = true
-        hideTask?.cancel()
-        hideTask = Task {
-            try? await Task.sleep(for: .seconds(3))
-            if !Task.isCancelled, !scrubbing { withAnimation { controls = false } }
-        }
-    }
-
-    private func hide() { hideTask?.cancel(); withAnimation { controls = false } }
-
-    /// 👍 or 👎: the rating and the uncheck go to the Mac, the video slides off its side, and the next one comes in.
-    private func rate(up: Bool, _ path: String, width: CGFloat) {
-        library.change(up ? .thumbsUp : .thumbsDown, path)
-        if up { library.change(.uncheck, path) }        // 👎 unchecks by itself
-        show(flash: up ? "👍" : "👎")
-        withAnimation(.easeIn(duration: 0.22)) { slide = up ? width : -width }
-        Task {
-            try? await Task.sleep(for: .milliseconds(230))
-            player.next()
-            slide = up ? -width : width
-            withAnimation(.easeOut(duration: 0.25)) { slide = 0 }
-        }
-    }
-
-    private func show(flash symbol: String) {
-        withAnimation { flash = symbol }
-        Task { try? await Task.sleep(for: .seconds(0.8)); withAnimation { flash = nil } }
-    }
-
-    private func leave(stop: Bool = false) {
-        setLandscape(false)
-        if stop { player.stop() } else { player.fullScreen = false }
-    }
-
-    /// Asks the system to turn the app's screen — this works while the phone itself is rotation-locked.
-    private func setLandscape(_ on: Bool) {
-        landscape = on
-        guard let scene = UIApplication.shared.connectedScenes.first(where: { $0 is UIWindowScene }) as? UIWindowScene else { return }
-        scene.requestGeometryUpdate(.iOS(interfaceOrientations: on ? .landscapeRight : .portrait))
-    }
-}
-
-/// The video itself, drawn by AVPlayerLayer — no system controls, so the tap overlay is the only one.
-private struct PlayerLayer: UIViewRepresentable {
-    let player: AVPlayer
-
-    // REM  NO BLACK BARS — his "i dont want to see black bars", 11-14 (FillVideo.swift).
-    func makeUIView(context: Context) -> FillVideoView {
-        let view = FillVideoView()
-        view.player = player
-        return view
-    }
-
-    func updateUIView(_ view: FillVideoView, context: Context) { view.player = player }
 }
 #endif

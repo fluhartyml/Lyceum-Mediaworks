@@ -660,6 +660,146 @@ final class mediaworksUITests: XCTestCase {
         audit("Settings (device only)", app)
     }
 
+    // REM  LINE 027 — Apple's player on iPhone and iPad (PlayerScreen.swift). Needs "Test Movie A.mp4" (wide, two sounds, two
+    // REM  subtitles), "Test Movie B.mp4" and "Test Song.m4a" in Documents/Synced; skipped without them.
+    @MainActor
+    func testApplesPlayer() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "device"]
+        app.launch()
+        let movie = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Test Movie A'")).firstMatch
+        try XCTSkipUnless(movie.waitForExistence(timeout: 15), "The test movies are not on this simulator")
+        movie.tap()
+        XCTAssertTrue(app.navigationBars["Test Movie A"].waitForExistence(timeout: 10), "The player did not open")
+        // All six in the bottom bar, every one on screen: no "…" menu.
+        let six = ["Previous", "Next", "Thumbs Up", "Thumbs Down", "Shuffle", "Repeat"]
+        func checkSix(_ place: String) {
+            for name in six {
+                let button = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND (elementType == 9 OR elementType == 40 OR elementType == 41)", name)).firstMatch
+                XCTAssertTrue(button.exists && button.isHittable, "\(name) is not on screen (\(place))")
+            }
+        }
+        sleep(3)
+        snap("1 Player", app)
+        checkSix("player")
+        app.buttons["Next"].tap()
+        XCTAssertTrue(app.navigationBars["Test Movie B"].waitForExistence(timeout: 10), "Next did not play the next one")
+        // Past 3 seconds, Previous starts this one over, and a second press goes back.
+        app.buttons["Previous"].tap()
+        if !app.navigationBars["Test Movie A"].waitForExistence(timeout: 2) { app.buttons["Previous"].tap() }
+        XCTAssertTrue(app.navigationBars["Test Movie A"].waitForExistence(timeout: 10), "Previous did not go back")
+        sleep(3)
+        snapScreen("2a After Previous")
+        sleep(2)
+        snapScreen("2b Two seconds later")
+        // A tap shows Apple's controls. They hide again in seconds, so nothing comes between this and Full Screen.
+        // REM  Never in the middle: Apple's pause button is there, and a second tap paused the video (2026-12-08).
+        let full = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'enter full screen'")).firstMatch
+        for _ in 0..<6 where !full.exists {
+            app.otherElements["Video"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+            _ = full.waitForExistence(timeout: 2)
+        }
+        // An iPhone, or a closed Duo: an open Duo is wider than 500 points and is left to Apple's player.
+        let start = app.windows.firstMatch.frame
+        let narrow = start.width < start.height && start.width < 500
+        print("BUTTONS window", start)
+        full.tap()
+        sleep(6)        // Apple's controls have faded by then, so only the picture can change
+        snapScreen("3 Full screen")
+        checkMoving("in full screen")
+        let window = app.windows.firstMatch.frame
+        if UIDevice.current.userInterfaceIdiom == .phone, narrow { XCTAssertGreaterThan(window.width, window.height, "A wide video did not turn sideways") }
+        let leave = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'exit full screen' OR label CONTAINS[c] 'leave full screen' OR label == 'Close' OR label == 'Done'")).firstMatch
+        for _ in 0..<3 where !(leave.exists && leave.isHittable) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+            _ = leave.waitForExistence(timeout: 2)
+        }
+        leave.tap()
+        XCTAssertTrue(app.navigationBars["Test Movie A"].waitForExistence(timeout: 5))
+        sleep(3)
+        snapScreen("4 Back")
+        checkMoving("after full screen")
+        checkSix("after full screen")
+        let back = app.windows.firstMatch.frame
+        if narrow, UIDevice.current.userInterfaceIdiom == .phone { XCTAssertLessThan(back.width, back.height, "The app stayed sideways") }
+    }
+
+    /// Line 022: Apple's own menu offers the video's subtitles and audio languages.
+    @MainActor
+    func testSubtitlesMenu() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "device"]
+        app.launch()
+        let movie = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Test Movie A'")).firstMatch
+        try XCTSkipUnless(movie.waitForExistence(timeout: 15), "The test movies are not on this simulator")
+        movie.tap()
+        XCTAssertTrue(app.navigationBars["Test Movie A"].waitForExistence(timeout: 10), "The player did not open")
+        sleep(5)
+        let menu = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'subtitle' OR label CONTAINS[c] 'language' OR label CONTAINS[c] 'more' OR label CONTAINS[c] 'options'")).firstMatch
+        // Apple's controls fade in seconds, so the menu button is tapped the moment it is there, and tried again if it was missed.
+        for _ in 0..<6 where !app.buttons["Audio Track"].exists {
+            if !menu.exists {
+                app.otherElements["Video"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+                _ = menu.waitForExistence(timeout: 2)
+            }
+            if menu.exists { menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); _ = app.buttons["Audio Track"].waitForExistence(timeout: 2) }
+        }
+        XCTAssertTrue(app.buttons["Audio Track"].waitForExistence(timeout: 3), "No audio languages in Apple's menu")
+        snapScreen("Menu")
+        app.buttons["Subtitles"].tap()
+        let language = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Language'")).firstMatch
+        XCTAssertTrue(language.waitForExistence(timeout: 3), "Apple's Subtitles menu has no Language")
+        language.tap()
+        let spanish = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Spanish' OR label CONTAINS[c] 'Español'")).firstMatch
+        let offered = spanish.waitForExistence(timeout: 3)
+        snapScreen("Menu subtitles")
+        XCTAssertTrue(offered, "The Spanish subtitles are not offered: \(app.buttons.allElementsBoundByIndex.map(\.label))")
+        spanish.tap()
+        sleep(2)
+        snapScreen("Spanish picked")
+        // Previous starts the movie over; its first line, "Hola there & welcome", shows from 1 to 4 seconds.
+        if !app.buttons["Previous"].isHittable { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap() }
+        app.buttons["Previous"].tap()
+        usleep(1_500_000)
+        snapScreen("Spanish showing")
+        // The second line, "Esta crosses the six second mark", shows from 5 to 9 seconds.
+        sleep(3)
+        snapScreen("Spanish second line")
+    }
+
+    /// The picture changes over two seconds, so the video is playing.
+    private func checkMoving(_ place: String) {
+        let before = XCUIScreen.main.screenshot().pngRepresentation
+        sleep(2)
+        XCTAssertNotEqual(before, XCUIScreen.main.screenshot().pngRepresentation, "The video is not playing (\(place))")
+        snapScreen("Moving \(place)")
+    }
+
+    private func snapScreen(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    /// A song keeps its own screen (E-012.1), with the same six below.
+    @MainActor
+    func testASongKeepsItsScreen() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "device"]
+        app.launch()
+        let song = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Test Song'")).firstMatch
+        try XCTSkipUnless(song.waitForExistence(timeout: 15), "The test song is not on this simulator")
+        song.tap()
+        XCTAssertTrue(app.navigationBars["Test Song"].waitForExistence(timeout: 10), "The player did not open")
+        sleep(3)
+        snap("Song", app)
+        XCTAssertTrue(app.buttons["Back 10 Seconds"].exists && app.buttons["Forward 10 Seconds"].exists, "The song has no screen of its own")
+        checkMoving("behind a song")
+        app.buttons["Close"].tap()
+        XCTAssertTrue(song.waitForExistence(timeout: 5), "Close did not go back to the list")
+    }
+
     private func audit(_ screen: String, _ app: XCUIApplication) {
         do {
             try app.performAccessibilityAudit(for: [.contrast, .elementDetection, .hitRegion, .sufficientElementDescription]) { issue in
