@@ -364,7 +364,9 @@ struct TVPlayer: View {
     @State private var showStats = false
     @AppStorage("tvAlwaysShowFileName") private var alwaysShowFileName = false
     @AppStorage("tvMediaProcessing") private var processing = false
-    @AppStorage(ListenMode.key) private var listening = false
+    @AppStorage(ListenMode.key) private var listenMode = ListenMode.automatic
+    private var listening: Bool { listenMode.isListening(to: theater.current.flatMap { library.snapshot?.file(at: $0) }) }
+    private var podcast: Bool { theater.current.map { library.snapshot?.isPodcast($0) == true } ?? false }
     @State private var note: String?
     @State private var noteID = 0
     private var modes: PlayModes { .shared }
@@ -409,7 +411,7 @@ struct TVPlayer: View {
                 if showInfo, theater.current != nil {
                     HStack(spacing: 70) {
                         ForEach(TVControl.allCases, id: \.self) { control in
-                            Image(systemName: control == .playPause ? (theater.playing ? "pause.fill" : "play.fill") : control.symbol)
+                            Image(systemName: control == .playPause ? (theater.playing ? "pause.fill" : "play.fill") : control.symbol(podcast: listening && podcast))
                                 .font(.system(size: 44))
                                 .foregroundStyle(lit == control ? Color.accentColor : .white)
                                 .scaleEffect(lit == control ? 1.3 : 1)
@@ -449,7 +451,8 @@ struct TVPlayer: View {
                 }
                 // The key line only with a peek — "always" keeps just the file name on screen.
                 if showInfo {
-                    Text(listening ? "Listen Mode   ◀︎ previous song   ▶︎ next song   ▲ ▼ visualizer colors   hold ● bar   hold ▼ stats" :
+                    Text(listening ? "Listen Mode   " + (podcast ? "◀︎ back 15 s   ▶︎ ahead 30 s   hold ◀︎ previous   hold ▶︎ next" : "◀︎ previous song   ▶︎ next song")
+                         + "   ▲ ▼ visualizer colors   hold ● bar   hold ▼ stats" :
                          ((processing ? "Processing   ▲ 👍 uncheck + next   ▼ 👎 uncheck + next" : "▲ 👍   ▼ 👎 + next")
                          + "   ◀︎ back 5 s   ▶︎ ahead 5 s   hold ◀︎ previous   hold ▶︎ next   hold ● bar" + (processing ? " + trash" : "") + "   hold ▼ stats")).foregroundStyle(.secondary)
                 }
@@ -486,6 +489,9 @@ struct TVPlayer: View {
             switch press {
             case .up: stepColor(by: 1); return
             case .down: stepColor(by: -1); return
+            // Line 010: a podcast skips 30 ahead and 15 back; one press never leaves a long episode.
+            case .tapRight where podcast: theater.skip(ListenMode.ahead); light(.forward); return
+            case .tapLeft where podcast: theater.skip(-ListenMode.back); light(.rewind); return
             case .tapRight: theater.next(); light(.next); return
             case .tapLeft: theater.previous(); light(.previous); return
             default: break
@@ -615,9 +621,6 @@ struct TVPlayer: View {
     }
 }
 
-/// Listen Mode's setting (TV): ◀︎ ▶︎ = songs, ▲ ▼ = visualizer colors.
-enum ListenMode { static let key = "tvListenMode" }
-
 enum RemotePress { case up, down, holdDown, tapLeft, tapRight, holdLeft, holdRight, playPause, center, holdCenter, back }
 
 /// Move to Trash from the player's bar: offered after a center hold, then asked once more before it happens.
@@ -626,12 +629,13 @@ enum TrashStep { case none, offered, asking }
 /// The media buttons in the dark bar, left to right (N07).
 enum TVControl: CaseIterable {
     case previous, rewind, playPause, forward, next
-    var symbol: String {
+    /// `podcast`: Listen Mode's 15 back and 30 ahead.
+    func symbol(podcast: Bool) -> String {
         switch self {
         case .previous: "backward.end.fill"
-        case .rewind: "gobackward.5"
+        case .rewind: podcast ? "gobackward.15" : "gobackward.5"
         case .playPause: "play.fill"
-        case .forward: "goforward.5"
+        case .forward: podcast ? "goforward.30" : "goforward.5"
         case .next: "forward.end.fill"
         }
     }
@@ -756,7 +760,7 @@ struct TVSettingsSheet: View {
     // REM  always show file name at the bottom of the screen". Off = the 5-second default; on = always.
     @AppStorage("tvAlwaysShowFileName") private var alwaysShowFileName = false
     @AppStorage("tvMediaProcessing") private var processing = false
-    @AppStorage(ListenMode.key) private var listening = false
+    @AppStorage(ListenMode.key) private var listenMode = ListenMode.automatic
     @Environment(TVTheater.self) private var theater
 
     var body: some View {
@@ -778,8 +782,10 @@ struct TVSettingsSheet: View {
                 }
                 // REM  LISTEN MODE (his 11-14) — see TVPlayer.handle.
                 Section("Listen Mode") {
-                    Toggle("Listen Mode", isOn: $listening)
-                    InfoButton("Listen Mode on — ◀︎ and ▶︎ go to the previous and next song, and ▲ and ▼ change the visualizer's colors. The remote doesn't rate songs in this mode.\n\nOff — the remote works as set below: ▲ 👍, ▼ 👎, ◀︎ ▶︎ back and ahead 5 seconds.")
+                    Picker("Listen Mode", selection: $listenMode) {
+                        ForEach(ListenMode.allCases) { Text($0.title).tag($0) }
+                    }
+                    InfoButton("Automatic — Listen Mode comes on when a song or an audio podcast plays, and goes off when a video plays. Music videos are videos.\n\nIn Listen Mode, ◀︎ and ▶︎ go to the previous and next song, and ▲ and ▼ change the visualizer's colors. For a podcast, ◀︎ goes back 15 seconds and ▶︎ ahead 30; hold them to change episodes. The remote doesn't rate songs in this mode.\n\nOn — Listen Mode for everything.\n\nOff — the remote always works as set below: ▲ 👍, ▼ 👎, ◀︎ and ▶︎ 5 seconds back and ahead.")
                 }
                 // REM  THE WORDS ARE ON SCREEN HERE, NOT UNDER AN (i) — his ask 2026-12-07 (relayed by Grok): Media File Processing says
                 // REM  what it does right underneath, with Apple's own parts, and says that Thumbs Down makes a playlist the same as

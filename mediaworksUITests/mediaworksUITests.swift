@@ -211,6 +211,32 @@ final class mediaworksUITests: XCTestCase {
         snap("4 Removed", app)
     }
 
+    // Listen Mode (line 010) follows the file by itself: a video, then an audio podcast, then the video again. The bar names the keys.
+    @MainActor
+    func testTVListenModeSwitchesItself() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-subscriptionsNewestFirst", "NO", "-tvListenModeChoice", "automatic"]
+        app.launch()
+        let tabs = app.tabBars.firstMatch, remote = XCUIRemote.shared
+        XCTAssertTrue(tabs.waitForExistence(timeout: 30), "No tab bar")
+        for _ in 0..<6 where !tabs.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists { remote.press(.up) }
+        for _ in 0..<4 where !subscriptionsTab(app).hasFocus { remote.press(.right); sleep(1) }
+        for _ in 0..<3 { remote.press(.down); sleep(1) }   // Check, Podcasts, Tuesday
+        remote.press(.select); sleep(2)
+        remote.press(.select)                              // Play All
+        func keys(_ words: String) -> Bool {
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.waitForExistence(timeout: 4)
+        }
+        XCTAssertTrue(keys("back 5 s"), "A video does not have the video keys")
+        snap("1 Video", app)
+        remote.press(.right, forDuration: 1)
+        XCTAssertTrue(keys("back 15 s"), "An audio podcast did not turn Listen Mode on")
+        snap("2 Podcast", app)
+        remote.press(.left, forDuration: 1)
+        XCTAssertTrue(keys("back 5 s"), "Listen Mode stayed on for a video")
+        snap("3 Video again", app)
+    }
+
     // A day on the Apple TV (line 006): the sort menu opens with the remote and turns the day round.
     @MainActor
     func testTVDaySort() throws {
