@@ -10,7 +10,7 @@
 //    1. Walks the file's EBML structure: tracks, clusters, blocks (all four lacing kinds).
 //    2. VP9 video is decoded by Apple's own VP9 decoder (VideoToolbox's supplemental decoder; hardware on Apple silicon)
 //       and encoded again as H.264 or HEVC — the Transcode window's choice.
-//    3. AAC audio is carried over untouched.
+//    3. AAC audio is carried over untouched, every track of it, and text subtitles become MP4 subtitles (022).
 //    4. The result is an ordinary MP4 with the MKV's title; Transcoder checks it runs the same length before keeping it.
 //  Anything else inside an MKV (H.264 in MKV, Opus, Vorbis…) is reported by name rather than guessed at.
 //
@@ -36,6 +36,8 @@ nonisolated final class EBMLReader {
     private let handle: FileHandle
     let fileSize: UInt64
     private var buffer = Data()
+    /// The least read from the disk at once.
+    var chunk = 4 << 20
     private var bufferStart: UInt64 = 0
     private(set) var position: UInt64 = 0
 
@@ -53,7 +55,7 @@ nonisolated final class EBMLReader {
         guard have < count else { return }
         let keep = buffer.suffix(max(0, have))
         try handle.seek(toOffset: position + UInt64(max(0, have)))
-        let more = try handle.read(upToCount: max(count - have, 4 << 20)) ?? Data()
+        let more = try handle.read(upToCount: max(count - have, chunk)) ?? Data()
         buffer = Data(keep) + more
         bufferStart = position
     }
@@ -126,7 +128,19 @@ nonisolated struct MKVTrack {
     var sampleRate = 48_000.0
     var channels = 2
     var defaultDuration: UInt64?   // ns per frame
+    // REM  022 — what Apple's subtitle and language menu shows. The starting values are the MKV standard's own: a track that
+    // REM  names no language is English, and a track is a default one unless it says otherwise.
+    var language = "eng"
+    var languageTag: String?       // the newer form ("pt-BR"), which wins when present
+    var name: String?
+    var isDefault = true
+    var isForced = false
+    var isForHardOfHearing = false
+    var packing = MKVPacking.none
 }
+
+/// How a track's frames are packed. Older MKV makers pack subtitles with zlib, or leave off bytes every frame starts with.
+nonisolated enum MKVPacking: Equatable { case none, zlib, missingStart(Data), unknown }
 
 /// Reads an MKV front to back and hands every frame to `frame` — (track, time in ns, keyframe, bytes).
 nonisolated final class MKVDemuxer {
@@ -233,6 +247,37 @@ nonisolated final class MKVDemuxer {
     private var clusterEnd: UInt64?
     private var clusterUnknown = false
     private var clusterTime: Int64 = 0
+    /// How long the frame `nextFrame` just gave stays up, in ns, when the file says (subtitles do).
+    private(set) var shownFor: Int64?
+
+    /// The picture's track, and the sound and subtitle tracks in order: the default ones first, then by number.
+    var videoTrack: MKVTrack? { ordered(1).first }
+    var audioTracks: [MKVTrack] { ordered(2) }
+    var subtitleTracks: [MKVTrack] { ordered(17) }
+    private func ordered(_ type: UInt64) -> [MKVTrack] {
+        tracks.values.filter { $0.type == type }
+            .sorted { $0.isDefault != $1.isDefault ? $0.isDefault : $0.number < $1.number }
+    }
+
+    /// From the reading place, steps over whole clusters that end before `ns`, reading only their first bytes.
+    // REM  For sound and subtitles only. The picture must start from a keyframe, so it uses `seek` alone.
+    func stepOver(toNs ns: Int64) {
+        r.chunk = 4 << 10
+        defer { r.chunk = 4 << 20 }
+        var best = r.position
+        while r.position < r.fileSize {
+            let start = r.position
+            guard let id = try? r.id(), let found = try? r.size() else { break }
+            let end = r.position + found
+            if id == 0x1F43B675 {
+                guard let tid = try? r.id(), tid == 0xE7, let tsize = try? r.size(), let time = try? r.uint(tsize),
+                      Int64(time) * Int64(scale) <= ns else { break }
+                best = start
+            }
+            r.seek(end)
+        }
+        r.seek(best)
+    }
 
     /// Moves the reading place to the last cluster the Cues name at or before `ns` (the first cluster without Cues).
     func seek(toNs ns: Int64, track: UInt64) {
@@ -267,13 +312,17 @@ nonisolated final class MKVDemuxer {
             let collect: (UInt64, Int64, Bool, Data) throws -> Bool = { [unowned self] in pending.append(($0, $1, $2, $3)); return true }
             switch cid {
             case 0xE7: clusterTime = Int64(try r.uint(csize))
-            case 0xA3: _ = try block(try r.bytes(Int(csize)), clusterTime, simple: true, collect)
+            case 0xA3:
+                shownFor = nil
+                _ = try block(try r.bytes(Int(csize)), clusterTime, simple: true, collect)
             case 0xA0:
+                shownFor = nil
                 let gEnd = r.position + csize
                 var data: Data?, isKey = true
                 while r.position < gEnd {
                     let gid = try r.id(); guard let gsize = try r.size() else { break }
                     if gid == 0xA1 { data = try r.bytes(Int(gsize)) }
+                    else if gid == 0x9B { shownFor = Int64(try r.uint(gsize)) * Int64(scale) }
                     else { if gid == 0xFB { isKey = false }; r.skip(gsize) }
                 }
                 if let data { _ = try block(data, clusterTime, simple: false, keyHint: isKey, collect) }
@@ -303,6 +352,7 @@ nonisolated final class MKVDemuxer {
             guard id == 0xAE else { r.skip(size); continue }
             let entryEnd = r.position + size
             var t = MKVTrack()
+            var packings = 0, algorithm: UInt64 = 0, start = Data(), isLocked = false
             while r.position < entryEnd {
                 let cid = try r.id(); guard let csize = try r.size() else { break }
                 switch cid {
@@ -311,6 +361,17 @@ nonisolated final class MKVDemuxer {
                 case 0x86: t.codec = try r.string(csize)
                 case 0x63A2: t.codecPrivate = try r.bytes(Int(csize))
                 case 0x23E383: t.defaultDuration = try r.uint(csize)
+                case 0x22B59C: t.language = try r.string(csize)
+                case 0x22B59D: t.languageTag = try r.string(csize)
+                case 0x536E: t.name = try r.string(csize)
+                case 0x88: t.isDefault = try r.uint(csize) != 0
+                case 0x55AA: t.isForced = try r.uint(csize) != 0
+                case 0x55AB: t.isForHardOfHearing = try r.uint(csize) != 0
+                case 0x6D80, 0x5034: break                          // packing: step inside, its parts come next
+                case 0x6240: packings += 1
+                case 0x4254: algorithm = try r.uint(csize)
+                case 0x4255: start = try r.bytes(Int(csize))
+                case 0x5035: isLocked = true; r.skip(csize)         // encrypted
                 case 0xE0:
                     let vEnd = r.position + csize
                     while r.position < vEnd {
@@ -333,6 +394,9 @@ nonisolated final class MKVDemuxer {
                     }
                 default: r.skip(csize)
                 }
+            }
+            if packings > 0 {
+                t.packing = packings > 1 || isLocked ? .unknown : algorithm == 0 ? .zlib : algorithm == 3 ? .missingStart(start) : .unknown
             }
             tracks[t.number] = t
         }
@@ -358,13 +422,16 @@ nonisolated final class MKVDemuxer {
                 switch cid {
                 case 0xE7: clusterTime = Int64(try r.uint(csize))
                 case 0xA3:
+                    shownFor = nil
                     if try !block(try r.bytes(Int(csize)), clusterTime, simple: true, frame) { return }
                 case 0xA0:
+                    shownFor = nil
                     let gEnd = r.position + csize
                     var data: Data?, isKey = true
                     while r.position < gEnd {
                         let gid = try r.id(); guard let gsize = try r.size() else { break }
                         if gid == 0xA1 { data = try r.bytes(Int(gsize)) }
+                        else if gid == 0x9B { shownFor = Int64(try r.uint(gsize)) * Int64(scale) }
                         else { if gid == 0xFB { isKey = false }; r.skip(gsize) }
                     }
                     if let data, try !block(data, clusterTime, simple: false, keyHint: isKey, frame) { return }
@@ -413,10 +480,19 @@ nonisolated final class MKVDemuxer {
         let frameNs = Int64(tracks[track].flatMap { t in t.type == 2 ? Int64(1024 * 1e9 / t.sampleRate) : t.defaultDuration.map(Int64.init) } ?? 0)
         for (i, s) in sizes.enumerated() {
             guard s >= 0, at + s <= d.endIndex else { return true }
-            if try !frame(track, time + Int64(i) * frameNs, key, d.subdata(in: at ..< at + s)) { return false }
+            if try !frame(track, time + Int64(i) * frameNs, key, unpacked(d.subdata(in: at ..< at + s), track)) { return false }
             at += s
         }
         return true
+    }
+
+    private func unpacked(_ data: Data, _ track: UInt64) -> Data {
+        switch tracks[track]?.packing {
+        case .missingStart(let start): return start + data
+        // REM  Apple's "zlib" is the bare stream, so zlib's own 2-byte heading comes off first.
+        case .zlib: return ((try? (Data(data.dropFirst(2)) as NSData).decompressed(using: .zlib)) as Data?) ?? Data()
+        default: return data
+        }
     }
 }
 
@@ -431,8 +507,9 @@ nonisolated enum MKVRemux {
 
     static func canConvert(_ url: URL) -> Bool {
         guard let d = try? MKVDemuxer(url), (try? d.readHeader()) != nil else { return false }
-        let v = d.tracks.values.filter { $0.type == 1 }, a = d.tracks.values.filter { $0.type == 2 }
-        return v.count == 1 && v[0].codec == "V_VP9" && a.allSatisfy { $0.codec == "A_AAC" } && a.count <= 1
+        // REM  022: any number of AAC sound tracks (it was one at most).
+        let v = d.tracks.values.filter { $0.type == 1 }, a = d.audioTracks
+        return v.count == 1 && v[0].codec == "V_VP9" && a.allSatisfy { $0.codec == "A_AAC" } && (v + a).allSatisfy { $0.packing != .unknown }
     }
 
     /// Converts `source` into an MP4 at `output`. `progress` gets 0…1.
@@ -441,8 +518,7 @@ nonisolated enum MKVRemux {
         try mkv.readHeader()
         guard let video = mkv.tracks.values.first(where: { $0.type == 1 }) else { throw MKVProblem.unsupported("no video") }
         guard video.codec == "V_VP9" else { throw MKVProblem.unsupported(video.codec) }
-        let audio = mkv.tracks.values.first { $0.type == 2 }
-        if let audio, audio.codec != "A_AAC" { throw MKVProblem.unsupported(audio.codec) }
+        if let other = mkv.audioTracks.first(where: { $0.codec != "A_AAC" }) { throw MKVProblem.unsupported(other.codec) }
         guard video.width > 0, video.height > 0 else { throw MKVProblem.broken("The MKV does not give the picture size.") }
 
         try? FileManager.default.removeItem(at: output)
@@ -470,15 +546,49 @@ nonisolated enum MKVRemux {
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: videoIn, sourcePixelBufferAttributes: nil)
         writer.add(videoIn)
 
-        var audioIn: AVAssetWriterInput?
-        var audioFormat: CMAudioFormatDescription?
-        if let audio, let asc = audio.codecPrivate {
-            audioFormat = try aacFormat(asc: asc, sampleRate: audio.sampleRate, channels: audio.channels)
-            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: audioFormat)
-            input.expectsMediaDataInRealTime = true
-            writer.add(input)
-            audioIn = input
+        // REM  022: every sound track and every text subtitle comes along, named and grouped, so any Apple player offers them in
+        // REM  its own menu. The first sound is the one that plays; subtitles start off.
+        func label(_ input: AVAssetWriterInput, _ track: MKVTrack) {
+            input.extendedLanguageTag = MKVChoices.language(track) ?? "und"
+            guard let name = track.name, !name.isEmpty else { return }
+            let item = AVMutableMetadataItem()
+            item.identifier = .quickTimeUserDataTrackName
+            item.value = name as NSString
+            input.metadata = [item]
         }
+        func group(_ inputs: [AVAssetWriterInput], first: AVAssetWriterInput?) {
+            guard !inputs.isEmpty else { return }
+            let group = AVAssetWriterInputGroup(inputs: inputs, defaultInput: first)
+            if writer.canAdd(group) { writer.add(group) }
+        }
+        var sounds: [UInt64: (input: AVAssetWriterInput, format: CMAudioFormatDescription, track: MKVTrack, at: Int64)] = [:]
+        var soundInputs: [AVAssetWriterInput] = []
+        for audio in mkv.audioTracks {
+            guard let asc = audio.codecPrivate else { continue }
+            let format = try aacFormat(asc: asc, sampleRate: audio.sampleRate, channels: audio.channels)
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: format)
+            input.expectsMediaDataInRealTime = true
+            input.marksOutputTrackAsEnabled = soundInputs.isEmpty
+            label(input, audio)
+            writer.add(input)
+            soundInputs.append(input)
+            sounds[audio.number] = (input, format, audio, 0)
+        }
+        if soundInputs.count > 1 { group(soundInputs, first: soundInputs[0]) }
+        let wordTracks = mkv.subtitleTracks.filter(MKVChoices.isText)
+        let wordFormat = wordTracks.isEmpty ? nil : try MKVChoices.mp4Format(width: outW, height: outH)
+        let wordInputs = wordTracks.map { track in
+            let input = AVAssetWriterInput(mediaType: .subtitle, outputSettings: nil, sourceFormatHint: wordFormat)
+            input.expectsMediaDataInRealTime = true
+            input.marksOutputTrackAsEnabled = false
+            label(input, track)
+            writer.add(input)
+            return input
+        }
+        group(wordInputs, first: nil)
+        // REM  IN STEP: Apple's writer holds the picture until every track has something for that moment. So the words are read
+        // REM  first, then handed over as the picture reaches them, and a sound track that goes quiet gets silence.
+        var words = wordTracks.isEmpty ? [] : MKVChoices.allLines(source, wordTracks).map { MKVChoices.inTurn($0)[...] }
         guard writer.startWriting() else { throw MKVProblem.broken(writer.error?.localizedDescription ?? "The MP4 could not be started.") }
         writer.startSession(atSourceTime: .zero)
 
@@ -488,16 +598,48 @@ nonisolated enum MKVRemux {
         var videoFormat: CMVideoFormatDescription?
         var lastVideo = CMTime.zero
         var failure: Error?
+        var finished: Set<Int> = []
         let total = Double(mkv.duration ?? 0)
 
-        func wait(_ input: AVAssetWriterInput) {
+        // REM  Adding to a track that isn't ready crashes the app, so a writer that stays busy is an ordinary failure instead.
+        func wait(_ input: AVAssetWriterInput) -> Bool {
             var waited = 0
-            while !input.isReadyForMoreMediaData, waited < 2000 { usleep(1000); waited += 1 }
+            while !input.isReadyForMoreMediaData, waited < 10_000, writer.status == .writing { usleep(1000); waited += 1 }
+            if !input.isReadyForMoreMediaData { failure = writer.error ?? MKVProblem.broken("The MP4 writer stopped taking data.") }
+            return input.isReadyForMoreMediaData
+        }
+        func addSound(_ number: UInt64, _ data: Data, _ ns: Int64) {
+            guard let sound = sounds[number] else { return }
+            let length = CMTime(value: 1024, timescale: CMTimeScale(sound.track.sampleRate))
+            guard let sample = sampleBuffer(data, format: sound.format, pts: CMTime(value: ns, timescale: 1_000_000_000), duration: length),
+                  wait(sound.input) else { return }
+            if !sound.input.append(sample) { failure = writer.error }
+            sounds[number]?.at = ns + Int64(1024e9 / sound.track.sampleRate)
+        }
+        /// Brings every sound and subtitle track up to `ns`.
+        func keepUp(_ ns: Int64) {
+            for (number, sound) in sounds where ns - sound.at > 2_000_000_000 {
+                for quiet in MKVChoices.filled([], from: sound.at, to: ns - 1_000_000_000, track: sound.track) where failure == nil { addSound(number, quiet.data, quiet.ns) }
+            }
+            for (i, input) in wordInputs.enumerated() {
+                while failure == nil, let part = words[i].first, part.from <= ns {
+                    words[i].removeFirst()
+                    // REM  Timed in thousandths: in billionths, a line over 4 seconds is too big a number for an MP4 (error -17771).
+                    let text = Data(MKVChoices.plain(part.text).utf8.prefix(65_535))
+                    guard let wordFormat, let sample = sampleBuffer(Data([UInt8(text.count >> 8), UInt8(text.count & 0xFF)]) + text, format: wordFormat,
+                                                                    pts: CMTime(value: part.from / 1_000_000, timescale: 1000),
+                                                                    duration: CMTime(value: part.to / 1_000_000 - part.from / 1_000_000, timescale: 1000)),
+                          wait(input) else { continue }
+                    if !input.append(sample) { failure = writer.error }
+                }
+                if words[i].isEmpty, !finished.contains(i) { input.markAsFinished(); finished.insert(i) }
+            }
         }
 
         try mkv.frames { track, ns, key, data in
             let pts = CMTime(value: ns, timescale: 1_000_000_000)
             if track == video.number {
+                keepUp(ns)
                 if decoder == nil {
                     guard key else { return true }                             // start at the first keyframe
                     videoFormat = try vp9Format(width: video.width, height: video.height, firstFrame: data)
@@ -511,27 +653,27 @@ nonisolated enum MKVRemux {
                 guard let sample = sampleBuffer(data, format: videoFormat!, pts: pts, duration: .invalid) else { return true }
                 let status = VTDecompressionSessionDecodeFrame(decoder!, sampleBuffer: sample, flags: [], infoFlagsOut: nil) { status, _, image, time, _ in
                     guard status == noErr, let image, time.isValid, time > lastVideo || lastVideo == .zero else { return }
-                    wait(videoIn)
+                    guard wait(videoIn) else { return }
                     if !adaptor.append(image, withPresentationTime: time) { failure = writer.error }
                     lastVideo = time
                 }
                 if status != noErr, status != kVTVideoDecoderBadDataErr { throw MKVProblem.broken("Apple's VP9 decoder stopped (\(status)).") }
                 if total > 0 { progress(min(1, pts.seconds / total)) }
-            } else if let audioIn, let audioFormat, track == audio?.number {
-                let frameDuration = CMTime(value: 1024, timescale: CMTimeScale(audio!.sampleRate))
-                guard let sample = sampleBuffer(data, format: audioFormat, pts: pts, duration: frameDuration) else { return true }
-                wait(audioIn)
-                if !audioIn.append(sample) { failure = writer.error }
+            } else if sounds[track] != nil {
+                addSound(track, data, ns)
             }
             return failure == nil
         }
         if let decoder { VTDecompressionSessionWaitForAsynchronousFrames(decoder); VTDecompressionSessionInvalidate(decoder) }
         videoIn.markAsFinished()
-        audioIn?.markAsFinished()
+        soundInputs.forEach { $0.markAsFinished() }
+        sounds = [:]
+        if failure == nil { keepUp(.max) }       // any words after the last picture
+        for (i, input) in wordInputs.enumerated() where !finished.contains(i) { input.markAsFinished() }
+        if let failure { writer.cancelWriting(); throw failure }
         let done = DispatchSemaphore(value: 0)
         writer.finishWriting { done.signal() }
         done.wait()
-        if let failure { throw failure }
         guard writer.status == .completed else { throw writer.error ?? MKVProblem.broken("The MP4 could not be finished.") }
         progress(1)
     }

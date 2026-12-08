@@ -12,6 +12,8 @@
 // REM    /live/index.m3u8?f=…     → the sizes on offer, largest first
 // REM    /live/<size>.m3u8?f=…    → one size's list of 6-second pieces
 // REM    /live/<size>/init.mp4?f=…, /live/<size>/<n>.m4s?f=… → the pieces themselves, from memory
+// REM    /live/a<track>.m3u8, /live/a<track>/… and /live/s<track>.m3u8, /live/s<track>/<n>.vtt → an MKV's other sound tracks
+// REM                               and its subtitles (022, MKVChoices.swift). Apple's player makes its own menu from these.
 // REM
 // REM  STEPPING DOWN AND BACK UP — his "what if the mediaworks server determines from apple tv feedback it needs to
 // REM  transcode down from 1080p to 640x480". The feedback loop is the player's own: Apple's player measures how fast the
@@ -66,12 +68,16 @@ final class LiveConvert {
     func master(_ url: URL, path: String) async -> String? {
         guard let source = await source(url), !source.tiers.isEmpty else { return nil }
         var lines = ["#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-INDEPENDENT-SEGMENTS"]
+        lines += MKVChoices.listLines(source, query: Self.query(path))
+        let groups = (source.otherAudio.isEmpty ? "" : ",AUDIO=\"sound\"") + (source.subtitles.isEmpty ? "" : ",SUBTITLES=\"words\"")
+            // REM  Without this the player guesses the picture may hold closed captions, and lists a "CC" that has no words.
+            + ",CLOSED-CAPTIONS=NONE"
         for tier in source.tiers {
             let shown = source.shownSize(tier)
             let codecs = [tier.codecs, source.audioCodecs].compactMap { $0 }.joined(separator: ",")
             lines.append("#EXT-X-STREAM-INF:BANDWIDTH=\(source.peak(tier)),AVERAGE-BANDWIDTH=\(source.average(tier)),"
                          + "RESOLUTION=\(shown.width)x\(shown.height),CODECS=\"\(codecs)\","
-                         + String(format: "FRAME-RATE=%.3f", source.frameRate))
+                         + String(format: "FRAME-RATE=%.3f", source.frameRate) + groups)
             lines.append("\(tier.rawValue).m3u8?\(Self.query(path))")
         }
         return lines.joined(separator: "\n") + "\n"
@@ -90,6 +96,32 @@ final class LiveConvert {
         }
         lines.append("#EXT-X-ENDLIST")
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// The list for one of an MKV's other sound tracks, or one of its subtitle tracks — the same 6-second marks.
+    func sideList(_ url: URL, path: String, name: String) async -> String? {
+        guard let source = await source(url), let (track, isSound) = MKVChoices.track(name, in: source) else { return nil }
+        let q = Self.query(path)
+        var lines = ["#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-TARGETDURATION:\(Int(LiveSource.pieceSeconds) + 1)", "#EXT-X-PLAYLIST-TYPE:VOD"]
+        if isSound { lines += ["#EXT-X-INDEPENDENT-SEGMENTS", "#EXT-X-MAP:URI=\"a\(track.number)/init.mp4?\(q)\""] }
+        for n in 0..<source.pieceCount {
+            let length = min(LiveSource.pieceSeconds, source.duration - Double(n) * LiveSource.pieceSeconds)
+            lines.append(String(format: "#EXTINF:%.3f,", max(0.001, length)))
+            lines.append(isSound ? "a\(track.number)/\(n).m4s?\(q)" : "s\(track.number)/\(n).vtt?\(q)")
+        }
+        lines.append("#EXT-X-ENDLIST")
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// One piece of a side track, read from the file when asked for. Nothing is kept.
+    func sidePiece(_ url: URL, name: String, file: String) async -> (type: String, data: Data)? {
+        guard let source = await source(url), let (track, isSound) = MKVChoices.track(name, in: source) else { return nil }
+        if isSound, file == "init.mp4" {
+            return await Task.detached { MKVChoices.soundOpening(source, track) }.value.map { ("audio/mp4", $0) }
+        }
+        guard let dot = file.lastIndex(of: "."), let n = Int(file[..<dot]), n >= 0, n < source.pieceCount else { return nil }
+        if isSound { return await Task.detached { MKVChoices.soundPiece(source, track, n)?.piece }.value.map { ("audio/mp4", $0) } }
+        return ("text/vtt", Data(await Task.detached { MKVChoices.subtitlePiece(source, track, n) }.value.utf8))
     }
 
     // MARK: Pieces
@@ -177,6 +209,14 @@ final class LiveConvert {
             }
             if parts.count == 1, parts[0].hasSuffix(".m3u8"), let tier = Int(parts[0].dropLast(5)).flatMap(LiveTier.init) {
                 if let text = await playlist(url, path: path, tier: tier) { send("200 OK", list, Data(text.utf8)) } else { missing() }
+                return
+            }
+            if parts.count == 1, parts[0].hasSuffix(".m3u8") {
+                if let text = await sideList(url, path: path, name: String(parts[0].dropLast(5))) { send("200 OK", list, Data(text.utf8)) } else { missing() }
+                return
+            }
+            if parts.count == 2, Int(parts[0]) == nil {
+                if let found = await sidePiece(url, name: parts[0], file: parts[1]) { send("200 OK", found.type, found.data) } else { missing() }
                 return
             }
             if parts.count == 2, let tier = Int(parts[0]).flatMap(LiveTier.init) {

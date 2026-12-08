@@ -72,6 +72,10 @@ nonisolated struct LiveSource: @unchecked Sendable {
     let pixelAspect: CFDictionary?
     /// Read through Mediaworks' own MKV reader (MKVRemux.swift) instead of Apple's — Apple's frameworks cannot open MKV.
     var isMKV = false
+    /// 022: an MKV's other sound tracks and its text subtitles, offered beside the picture (MKVChoices.swift).
+    var otherAudio: [MKVTrack] = []
+    var mainAudio: MKVTrack?
+    var subtitles: [MKVTrack] = []
 
     var shortSide: Int { min(naturalWidth, naturalHeight) }
     var pieceCount: Int { max(1, Int((duration / Self.pieceSeconds).rounded(.up))) }
@@ -141,7 +145,7 @@ nonisolated struct LiveSource: @unchecked Sendable {
         if !(1...120).contains(fps) { fps = 30 }
         var passthrough: CMFormatDescription?
         var codecs: String?
-        if let audio = mkv.tracks.values.first(where: { $0.type == 2 }), let asc = audio.codecPrivate, let first = asc.first {
+        if let audio = mkv.audioTracks.first, let asc = audio.codecPrivate, let first = asc.first {
             passthrough = try? MKVRemux.aacFormat(asc: asc, sampleRate: audio.sampleRate, channels: audio.channels)
             codecs = (first >> 3) == 5 ? "mp4a.40.5" : "mp4a.40.2"     // AudioSpecificConfig's object type: 5 = HE-AAC
         }
@@ -149,6 +153,11 @@ nonisolated struct LiveSource: @unchecked Sendable {
                                 transform: .identity, frameRate: fps, audioPassthrough: passthrough,
                                 hasAudio: passthrough != nil, audioCodecs: passthrough != nil ? codecs : nil, pixelAspect: nil)
         source.isMKV = true
+        if passthrough != nil {
+            source.mainAudio = mkv.audioTracks.first
+            source.otherAudio = mkv.audioTracks.dropFirst().filter { $0.codecPrivate != nil }
+        }
+        source.subtitles = mkv.subtitleTracks.filter(MKVChoices.isText)
         return source
     }
 }
@@ -263,7 +272,7 @@ nonisolated final class MKVLiveInput: LiveInput, @unchecked Sendable {
         width = video.width
         height = video.height
         frameDuration = video.defaultDuration.map { CMTime(value: Int64($0), timescale: 1_000_000_000) } ?? .invalid
-        let audio = mkv.tracks.values.first { $0.type == 2 }
+        let audio = mkv.audioTracks.first
         audioFormat = source.audioPassthrough
         audioTrack = audioFormat != nil ? audio?.number : nil
         audioSampleRate = audio?.sampleRate ?? 48_000
