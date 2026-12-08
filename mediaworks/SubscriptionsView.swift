@@ -34,6 +34,37 @@ private struct RefreshStatus: View {
     }
 }
 
+/// The order a day shows and plays in, on this device. Kept across launches.
+// REM  LINE 006, 2026-12-08: a standard sort menu with two choices, starting on his "oldest first newest last".
+enum SubscriptionOrder { static let key = "subscriptionsNewestFirst" }
+
+private struct DaySortPicker: View {
+    @AppStorage(SubscriptionOrder.key) private var newestFirst = false
+
+    var body: some View {
+        #if os(tvOS)
+        // On the Apple TV a menu picker shows only the choice; this one says what it is too.
+        Menu {
+            choices.pickerStyle(.inline)
+        } label: {
+            Label("Sort: \(newestFirst ? "Newest First" : "Oldest First")", systemImage: "arrow.up.arrow.down")
+        }
+        .accessibilityIdentifier("daySort")
+        #else
+        choices.pickerStyle(.menu).accessibilityIdentifier("daySort")
+        #endif
+    }
+
+    private var choices: some View {
+        Picker(selection: $newestFirst) {
+            Text("Oldest First").tag(false)
+            Text("Newest First").tag(true)
+        } label: {
+            Label("Sort", systemImage: "arrow.up.arrow.down")
+        }
+    }
+}
+
 /// The video whose Move to Folder sheet is open.
 private struct MovingFile: Identifiable {
     let path: String
@@ -108,7 +139,11 @@ private struct SubscriptionDayList: View {
     @State private var landing: String?
 
     private var day: SubscriptionDay? { library.snapshot?.subscriptions?.days.first { $0.name == name } }
-    private var paths: [String] { day?.paths ?? [] }
+    @AppStorage(SubscriptionOrder.key) private var newestFirst = false
+    private var paths: [String] {
+        guard let day, let feed = library.snapshot?.subscriptions else { return [] }
+        return feed.paths(day, newestFirst: newestFirst)
+    }
 
     private func title(_ path: String) -> String {
         library.snapshot?.file(at: path)?.info?.title ?? ((path as NSString).lastPathComponent as NSString).deletingPathExtension
@@ -119,7 +154,10 @@ private struct SubscriptionDayList: View {
             if paths.isEmpty {
                 Text("No videos left from this day.").foregroundStyle(.secondary)
             } else {
-                Section { PlayAllButtons(paths: paths) }
+                Section {
+                    PlayAllButtons(paths: paths)
+                    if day?.date != nil { DaySortPicker() }
+                }
             }
             Section {
                 ForEach(paths, id: \.self) { path in
@@ -218,7 +256,13 @@ struct MacSubscriptionsView: View {
     @State private var problem: String?
 
     private var feed: SubscriptionFeed? { catalog.snapshot?.subscriptions }
-    private var day: SubscriptionDay? { feed?.days.first { $0.name == selected } }
+    @AppStorage(SubscriptionOrder.key) private var newestFirst = false
+    /// The chosen day, already in the order the sort menu asks for.
+    private var day: SubscriptionDay? {
+        guard let feed, var day = feed.days.first(where: { $0.name == selected }) else { return nil }
+        day.paths = feed.paths(day, newestFirst: newestFirst)
+        return day
+    }
 
     private func title(_ path: String) -> String {
         catalog.snapshot?.file(at: path)?.info?.title ?? ((path as NSString).lastPathComponent as NSString).deletingPathExtension
@@ -237,6 +281,9 @@ struct MacSubscriptionsView: View {
                     HStack(spacing: 12) {
                         Text(day.title).font(.lyceumHeadline)
                         Spacer()
+                        if day.date != nil {
+                            DaySortPicker().fixedSize().lyceumHelp("Sort — the order this day shows and plays in, by when each was published")
+                        }
                         Button { play(day.paths.first, in: day) } label: { Label("Play All", systemImage: "play.fill") }
                             .lyceumHelp("Play All — this day's videos in order, in the Theater")
                         Button { if let first = day.paths.first { TVRemote.shared.playOnTV(first, queue: day.paths) } } label: {

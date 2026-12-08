@@ -191,7 +191,8 @@ nonisolated enum PodcastFolder {
             try files.moveItem(at: part, to: file)
             let list = lists.appending(path: "\(day)\(listSuffix).m3u")
             let old = files.fileExists(atPath: list.path) ? try String(contentsOf: list, encoding: .utf8) : "#EXTM3U\n"
-            try (old + "../\(day)/\(name)\n").write(to: list, atomically: true, encoding: .utf8)
+            let time = episode.published.map { "\(SubscriptionFolder.publishedMark)\($0.formatted(.iso8601))\n" } ?? ""
+            try (old + time + "../\(day)/\(name)\n").write(to: list, atomically: true, encoding: .utf8)
         } catch {
             // Not listed means not shown: take back our own copy, so the next check can fetch it again.
             try? files.removeItem(at: part)

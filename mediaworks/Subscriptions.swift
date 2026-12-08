@@ -13,6 +13,8 @@
 // REM    <folder>/YYYY MM DD/<Channel - Title>  the videos, one folder per day since 2026-12-07 (it was one per channel)
 // REM    <folder>/Playlists/YYYY MM DD.m3u      one list per day, paths relative to Playlists ("../YYYY MM DD/<video>")
 // REM  The days come from the playlists, never from the folders, so any folder layout works.
+// REM  A DAY'S ORDER (line 006, 2026-12-08, "oldest first newest last"): the tool writes its list newest first, so it is turned round
+// REM  here. A line "#PUBLISHED:2026-12-08T11:00:00Z" before a file gives its exact time; when every file has one, the times decide.
 // REM    <folder>/.refresh-requests/            a file put here asks for a refresh; the tool removes it when done
 // REM    <folder>/.refresh-status               one line the tool writes when a refresh ends
 // REM  NOTHING HERE DELETES BY ITSELF: a video goes only when someone presses Delete, and then to the 30-day Lyceum Trash.
@@ -24,7 +26,7 @@ import Foundation
 nonisolated struct SubscriptionDay: Codable, Hashable, Sendable, Identifiable {
     /// The playlist file's name without its extension — "2026 12 07".
     var name: String
-    /// The videos still there, as library paths, in the playlist's order.
+    /// The videos still there, as library paths — oldest first (see SubscriptionFeed.oldestFirst).
     var paths: [String]
     var id: String { name }
 
@@ -73,6 +75,15 @@ nonisolated struct SubscriptionFeed: Codable, Hashable, Sendable {
     var podcasts: [PodcastShow]?
     /// How the last podcast check went, in words.
     var podcastResult: String?
+    /// True when each day's paths run oldest first; nil from a Mac before line 006, whose days run newest first.
+    var oldestFirst: Bool?
+
+    /// A day's files in the order asked for.
+    func paths(_ day: SubscriptionDay, newestFirst: Bool) -> [String] {
+        // A list that is not a day has no published order; it stays as it was written.
+        guard day.date != nil else { return day.paths }
+        return (oldestFirst == true) == newestFirst ? day.paths.reversed() : day.paths
+    }
 
     // REM  SAID PLAINLY (052) — Grok's 0758 note, 2026-12-08, approved by him: "Show plainly when it's done and how many new videos
     // REM  came in (or 'No new videos')." The screen used to show the tool's own line, "2026-12-07 16:24 CT - done - 2 new".
@@ -113,7 +124,7 @@ nonisolated enum SubscriptionFolder {
     static func days(in folder: URL, library: URL) -> [SubscriptionDay] {
         let lists = folder.appending(path: playlists, directoryHint: .isDirectory)
         let files = (try? FileManager.default.contentsOfDirectory(at: lists, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
-        var days: [String: [String]] = [:]
+        var days: [String: [Entry]] = [:]
         // By name, so a day's videos come before its podcasts: "2026 12 08.m3u", then "2026 12 08 Podcasts.m3u".
         let named = files.filter { ["m3u", "m3u8"].contains($0.pathExtension.lowercased()) }
             .map { (name: $0.deletingPathExtension().lastPathComponent, file: $0) }.sorted { $0.name < $1.name }
@@ -125,23 +136,43 @@ nonisolated enum SubscriptionFolder {
                 if SubscriptionDay(name: start, paths: []).date != nil { day = start }
             }
             let known = days[day] ?? []
-            days[day] = known + entries(text, from: lists, library: library).filter { !known.contains($0) }
+            var found = entries(text, from: lists, library: library)
+            // The tool's own day list runs newest first; Mediaworks' podcast list is written as episodes arrive, oldest first.
+            if name == day, SubscriptionDay(name: day, paths: []).date != nil { found.reverse() }
+            days[day] = known + found.filter { new in !known.contains { $0.path == new.path } }
         }
-        return days.filter { !$0.value.isEmpty }.map { SubscriptionDay(name: $0.key, paths: $0.value) }
-            .sorted(by: SubscriptionDay.newestFirst)
+        return days.filter { !$0.value.isEmpty }.map { name, entries in
+            let isDay = SubscriptionDay(name: name, paths: []).date != nil
+            let timed = isDay && entries.allSatisfy { $0.published != nil }
+            let order = timed ? entries.enumerated().sorted { ($0.element.published!, $0.offset) < ($1.element.published!, $1.offset) }.map(\.element) : entries
+            return SubscriptionDay(name: name, paths: order.map(\.path))
+        }
+        .sorted(by: SubscriptionDay.newestFirst)
     }
 
-    /// A playlist's lines as library paths, each once.
-    static func entries(_ text: String, from lists: URL, library: URL) -> [String] {
+    struct Entry: Equatable, Sendable {
+        var path: String
+        var published: Date?
+    }
+    static let publishedMark = "#PUBLISHED:"
+
+    /// A playlist's lines as library paths, each once, with the time published when the list gives it.
+    static func entries(_ text: String, from lists: URL, library: URL) -> [Entry] {
         let base = library.standardizedFileURL.path + "/"
         var seen = Set<String>()
+        var published: Date?
         return text.split(whereSeparator: \.isNewline).compactMap { raw in
             let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix(publishedMark) {
+                published = try? Date(line.dropFirst(publishedMark.count).trimmingCharacters(in: .whitespaces), strategy: .iso8601)
+                return nil
+            }
             guard !line.isEmpty, !line.hasPrefix("#"), !line.hasPrefix("\u{FEFF}#") else { return nil }
+            defer { published = nil }
             let url = (line.hasPrefix("/") ? URL(fileURLWithPath: line) : lists.appending(path: line)).standardizedFileURL
             guard url.path.hasPrefix(base), FileManager.default.fileExists(atPath: url.path) else { return nil }
             let path = String(url.path.dropFirst(base.count))
-            return seen.insert(path).inserted ? path : nil
+            return seen.insert(path).inserted ? Entry(path: path, published: published) : nil
         }
     }
 
@@ -228,7 +259,7 @@ final class SubscriptionKeeper {
         let podcasts = PodcastKeeper.shared
         return SubscriptionFeed(days: days, status: SubscriptionFolder.status(in: folder).line, refreshing: refreshing ?? podcasts.checking,
                                 canRefresh: SubscriptionFolder.canRefresh(folder) || !podcasts.shows.isEmpty, problem: problem,
-                                podcasts: podcasts.shows, podcastResult: podcasts.result)
+                                podcasts: podcasts.shows, podcastResult: podcasts.result, oldestFirst: true)
     }
 
     /// Asks the downloading tool for a refresh. A second press while one runs changes nothing.

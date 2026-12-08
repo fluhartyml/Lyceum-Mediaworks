@@ -35,7 +35,30 @@ struct SubscriptionTests {
         let days = SubscriptionFolder.days(in: folder, library: root)
         #expect(days.map(\.name) == ["2027 01 02", "2026 12 07", "Favorites"])
         #expect(days[0].paths == ["New Videos/Héllo, Y'all #2/50% off? (yes).mp4"])
-        #expect(days[1].paths == ["New Videos/Channel One/b.mp4", "New Videos/Channel One/a.mp4"])
+        // The list is written newest first; a day runs oldest first.
+        #expect(days[1].paths == ["New Videos/Channel One/a.mp4", "New Videos/Channel One/b.mp4"])
+    }
+
+    @Test func publishedTimesDecideWhenEveryFileHasOne() throws {
+        let (root, folder) = try library()
+        defer { try? FileManager.default.removeItem(at: root) }
+        for f in ["a.mp4", "b.mp4", "pod.mp3"] { try write("x", folder, "Channel One/\(f)") }
+        let pod = "#EXTM3U\n#PUBLISHED:2026-12-08T10:00:00Z\n../Channel One/pod.mp3\n"
+        try write(pod, folder, "Playlists/2026 12 08 Podcasts.m3u")
+        try write("#PUBLISHED:2026-12-08T11:00:00Z\n#EXTINF:-1,B\n../Channel One/b.mp4\n#PUBLISHED:2026-12-08T09:00:00Z\n../Channel One/a.mp4\n", folder, "Playlists/2026 12 08.m3u")
+        func names() -> [String]? { SubscriptionFolder.days(in: folder, library: root).first?.paths.map { ($0 as NSString).lastPathComponent } }
+        #expect(names() == ["a.mp4", "pod.mp3", "b.mp4"])
+        // One file without a time: the lists' own order, podcasts after the videos.
+        try write("../Channel One/b.mp4\n#PUBLISHED:2026-12-08T09:00:00Z\n../Channel One/a.mp4\n", folder, "Playlists/2026 12 08.m3u")
+        #expect(names() == ["a.mp4", "b.mp4", "pod.mp3"])
+    }
+
+    @Test func theSortMenuTurnsADayRound() {
+        let day = SubscriptionDay(name: "2026 12 08", paths: ["1", "2"]), list = SubscriptionDay(name: "Favorites", paths: ["1", "2"])
+        let new = SubscriptionFeed(days: [day], canRefresh: true, oldestFirst: true), old = SubscriptionFeed(days: [day], canRefresh: true)
+        #expect(new.paths(day, newestFirst: false) == ["1", "2"] && new.paths(day, newestFirst: true) == ["2", "1"])
+        #expect(old.paths(day, newestFirst: false) == ["2", "1"] && old.paths(day, newestFirst: true) == ["1", "2"])
+        #expect(new.paths(list, newestFirst: true) == ["1", "2"])
     }
 
     /// One folder per day, named like its playlist (the layout since 2026-12-07).

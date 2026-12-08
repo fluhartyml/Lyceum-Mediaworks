@@ -94,6 +94,36 @@ final class mediaworksUITests: XCTestCase {
     }
     #endif
 
+    // REM  A DAY'S ORDER (line 006): oldest first at the start, the sort menu turns it round, and the choice is kept.
+    #if os(iOS)
+    @MainActor
+    func testADayIsOldestFirstAndCanBeTurnedRound() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-librarySource", "mac"]
+        app.launch()
+        func open() {
+            XCTAssertTrue(app.buttons["Subscriptions"].firstMatch.waitForExistence(timeout: 30))
+            app.buttons["Subscriptions"].firstMatch.tap()
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Monday, December 7'")).firstMatch.tap()
+        }
+        func top(_ name: String) -> CGFloat { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name)).allElementsBoundByIndex.map(\.frame.minY).filter { $0 > 0 }.max() ?? 0 }
+        open()
+        XCTAssertTrue(app.buttons["daySort"].firstMatch.waitForExistence(timeout: 5), "No sort menu")
+        snap("1 Oldest first", app)
+        XCTAssertLessThan(top("First"), top("Second"), "A day does not start oldest first")
+        app.buttons["daySort"].firstMatch.tap()
+        app.buttons["Newest First"].firstMatch.tap()
+        sleep(1)
+        snap("2 Newest first", app)
+        app.terminate()
+        app.launch()
+        open()
+        XCTAssertTrue(app.buttons["daySort"].firstMatch.waitForExistence(timeout: 5))
+        snap("3 After relaunch", app)
+        XCTAssertLessThan(top("Second"), top("First"), "The order was not kept")
+    }
+    #endif
+
     // REM  PODCASTS IN SUBSCRIPTIONS (line 004, PodcastsView.swift): find a show by name, add it, remove one. The search is Apple's real
     // REM  directory, so this needs the internet; the library is the made-up "Test Mac", so nothing is downloaded.
     #if os(iOS)
@@ -146,6 +176,27 @@ final class mediaworksUITests: XCTestCase {
         remote.press(.select)
         XCTAssertTrue(app.staticTexts["No podcasts yet."].waitForExistence(timeout: 5), "Remove did not remove it")
         snap("4 Removed", app)
+    }
+
+    // A day on the Apple TV (line 006): the sort menu opens with the remote and turns the day round.
+    @MainActor
+    func testTVDaySort() throws {
+        let app = XCUIApplication()
+        app.launch()
+        let tabs = app.tabBars.firstMatch, remote = XCUIRemote.shared
+        XCTAssertTrue(tabs.waitForExistence(timeout: 30), "No tab bar")
+        for _ in 0..<6 where !tabs.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists { remote.press(.up) }
+        for _ in 0..<4 where !tabs.buttons["Subscriptions"].hasFocus { remote.press(.right); sleep(1) }
+        for _ in 0..<4 { remote.press(.down); sleep(1) }   // Check, Podcasts, Tuesday, Monday
+        remote.press(.select); sleep(2)
+        snap("1 Day", app)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Sort: Oldest First'")).firstMatch.waitForExistence(timeout: 5), "No sort menu")
+        remote.press(.down); sleep(1); remote.press(.down); sleep(1)   // Shuffle All, Sort
+        remote.press(.select); sleep(2)
+        snap("2 Menu", app)
+        remote.press(.down); sleep(1); remote.press(.select); sleep(2)
+        snap("3 Newest first", app)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Sort: Newest First'")).firstMatch.exists, "The menu did not turn the day round")
     }
 
     @MainActor
