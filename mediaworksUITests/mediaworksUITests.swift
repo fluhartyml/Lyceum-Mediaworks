@@ -65,6 +65,29 @@ final class mediaworksUITests: XCTestCase {
                       "Swiping right did not come back to the Library page")
     }
 
+    // REM  CHECK FOR NEW VIDEOS (052), 2026-12-08: the button, the result in words, and the spinner while it runs. Only on the
+    // REM  made-up library "Test Mac", whose last check brought 3 videos: on a real one, the button would really ask.
+    #if os(iOS)
+    @MainActor
+    func testCheckForNewVideosSaysWhatCameIn() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-librarySource", "mac"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["From Test Mac"].waitForExistence(timeout: 30), "Needs the made-up library")
+        let check = app.buttons["refreshSubscriptions"]
+        app.buttons["streamLibrary"].tap()
+        app.buttons["subscriptions"].tap()
+        XCTAssertTrue(check.waitForExistence(timeout: 5), "No Check for New Videos on the Subscriptions page")
+        XCTAssertEqual(check.label, "Check for New Videos")
+        XCTAssertTrue(app.staticTexts["checkResult"].label.hasPrefix("3 new videos"), "The result is not in plain words")
+        snap("1 Result", app)
+        check.tap()
+        let busy = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Checking for new videos'")).firstMatch
+        XCTAssertTrue(busy.waitForExistence(timeout: 5), "Nothing shows while it checks")
+        snap("2 Checking", app)
+    }
+    #endif
+
     // REM  HIS TESTFLIGHT FEEDBACK, 2026-12-08, build 312 on the iPhone 16e: "What if i dont want to sync to my phone and only
     // REM  want to stream to it?" and "Where is delete?". Needs a library in the cache with the folder New Videos › Channel
     // REM  (a made-up one: this test trashes a file, so it never runs against a real Mac). Skipped without it.

@@ -2,7 +2,7 @@
 //  SubscriptionsView.swift
 //  mediaworks
 //
-//  Subscriptions on every screen: the days newest first, Play All, Move to Folder, Delete after playing, and Refresh.
+//  Subscriptions on every screen: the days newest first, Play All, Move to Folder, Delete after playing, and Check for New Videos.
 //
 // REM  APPLE'S OWN PARTS ONLY (Grok's 1538 note, and his 2026-12-06 "dont do custom code is should comply with apples HIG"):
 // REM  List, Label, ProgressView, and an alert with a destructive button.
@@ -11,7 +11,7 @@
 
 import SwiftUI
 
-/// What Refresh is doing, in words — the same on every screen.
+/// What Check for New Videos is doing, in words — the same on every screen.
 private struct RefreshStatus: View {
     let feed: SubscriptionFeed
 
@@ -26,9 +26,9 @@ private struct RefreshStatus: View {
         } else if let problem = feed.problem {
             Text(problem).foregroundStyle(.secondary)
         } else if !feed.canRefresh {
-            Text("Refresh is off: the subscriptions folder has no .refresh-requests folder.").foregroundStyle(.secondary)
-        } else if let status = feed.status, !status.isEmpty {
-            Text("Last refresh: \(status)").foregroundStyle(.secondary)
+            Text("Checking is off: the subscriptions folder has no .refresh-requests folder.").foregroundStyle(.secondary)
+        } else if let result = feed.result {
+            Text(result).foregroundStyle(.secondary).accessibilityIdentifier("checkResult")
         }
     }
 }
@@ -49,7 +49,7 @@ struct SubscriptionsList: View {
             if let feed = library.snapshot?.subscriptions {
                 Section {
                     Button { library.send(CacheRequest(op: .refreshSubscriptions)) } label: {
-                        Label("Refresh", systemImage: "arrow.clockwise")
+                        Label("Check for New Videos", systemImage: "arrow.clockwise")
                     }
                     .disabled(feed.refreshing != nil || !feed.canRefresh)
                     .accessibilityIdentifier("refreshSubscriptions")
@@ -270,10 +270,10 @@ struct MacSubscriptionsView: View {
             .padding(16)
         }
         .toolbar {
-            Button { refresh() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+            Button { refresh() } label: { Label("Check for New Videos", systemImage: "arrow.clockwise") }
                 .keyboardShortcut("r", modifiers: .command)
                 .disabled(asking || feed?.refreshing != nil || feed?.canRefresh != true)
-                .lyceumHelp("Refresh — ask for new subscription videos (⌘R)")
+                .lyceumHelp("Check for New Videos — ask for new subscription videos now (⌘R)")
         }
         .font(.lyceumBody)
         .frame(minWidth: 820, minHeight: 500)

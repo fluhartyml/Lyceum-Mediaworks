@@ -92,6 +92,17 @@ struct SubscriptionTests {
         return s
     }
 
+    @Test func theResultIsSaidPlainly() {
+        func said(_ status: String?) -> String? { SubscriptionFeed(days: [], status: status, canRefresh: true).result }
+        #expect(said("2026-12-07 16:24 CT - done - 2 new")?.hasPrefix("2 new videos. Checked ") == true)
+        #expect(said("2026-12-07 16:24 CT - done - 1 new")?.hasPrefix("1 new video. Checked ") == true)
+        #expect(said("2026-12-07 16:24 CT - done - 0 new")?.hasPrefix("No new videos. Checked ") == true)
+        #expect(said("2026-12-07 16:24 CT - problem (see ~/Library/Logs/yt-subs.log) - 3 new")?
+            .hasPrefix("The last check had a problem. 3 new videos. Checked ") == true)
+        #expect(said("something else") == "Last check: something else")
+        #expect(said(nil) == nil && said("") == nil)
+    }
+
     @Test func deleteAndRefreshShowAtOnce() {
         let feed = SubscriptionFeed(days: [SubscriptionDay(name: "2026 12 07", paths: ["V/a.mp4", "V/b.mp4"]),
                                            SubscriptionDay(name: "2026 12 06", paths: ["V/a.mp4"])], canRefresh: true, problem: "old")

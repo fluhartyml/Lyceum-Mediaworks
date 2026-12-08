@@ -70,6 +70,23 @@ nonisolated struct SubscriptionFeed: Codable, Hashable, Sendable {
     /// The server holding the folder, when it is not the Mac that sent this listing.
     var host: String?
 
+    // REM  SAID PLAINLY (052) — Grok's 0758 note, 2026-12-08, approved by him: "Show plainly when it's done and how many new videos
+    // REM  came in (or 'No new videos')." The screen used to show the tool's own line, "2026-12-07 16:24 CT - done - 2 new".
+    /// The tool's last line in words. A line in any other shape is shown as it is.
+    var result: String? {
+        guard let status, !status.isEmpty else { return nil }
+        guard let line = status.wholeMatch(of: /(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})\b.*? - (done|problem)\b.*? - (\d+) new/),
+              let count = Int(line.7),
+              // The clock time on the Mac that checked, shown as written.
+              let when = Calendar(identifier: .gregorian).date(from: DateComponents(
+                year: Int(line.1), month: Int(line.2), day: Int(line.3), hour: Int(line.4), minute: Int(line.5)))
+        else { return "Last check: \(status)" }
+        let came = count == 0 ? "No new videos" : count == 1 ? "1 new video" : "\(count.formatted()) new videos"
+        let time = when.formatted(date: .abbreviated, time: .shortened)
+        return line.6 == "done" ? "\(came). Checked \(time)."
+                                : "The last check had a problem. \(came). Checked \(time)."
+    }
+
     /// This feed without one file — what a Delete shows at once.
     func removing(_ path: String) -> SubscriptionFeed {
         var copy = self
@@ -207,7 +224,7 @@ final class SubscriptionKeeper {
             problem = nil
             follow(folder, from: before)
         } catch {
-            problem = "The refresh could not be asked for: \(error.localizedDescription)"
+            problem = "The check could not be asked for: \(error.localizedDescription)"
         }
         LibraryCatalog.shared.republishSubscriptions()
     }
@@ -241,7 +258,7 @@ final class SubscriptionKeeper {
                 if Date.now.timeIntervalSince(asked) > Self.overdue {
                     refreshing = nil
                     watch = nil
-                    problem = "The last refresh has not answered. Check the tool that downloads your subscriptions."
+                    problem = "The last check has not answered. Look at the tool that downloads your subscriptions."
                     LibraryCatalog.shared.republishSubscriptions()
                     return
                 }
@@ -270,7 +287,7 @@ struct SubscriptionsSettingsSection: View {
             }
             .controlSize(.large)
             .disabled(library.root == nil)
-            .info("A folder inside your library that another tool fills with new videos. Its Playlists folder holds one .m3u list per day, and every device shows those days under Subscriptions, newest first.\n\nRefresh leaves a request file in the folder's .refresh-requests folder for that tool. Mediaworks downloads nothing itself.\n\nStop Using It only hides Subscriptions; nothing in the folder is touched.")
+            .info("A folder inside your library that another tool fills with new videos. Its Playlists folder holds one .m3u list per day, and every device shows those days under Subscriptions, newest first.\n\nCheck for New Videos leaves a request file in the folder's .refresh-requests folder for that tool. Mediaworks downloads nothing itself.\n\nStop Using It only hides Subscriptions; nothing in the folder is touched.")
             if let problem { Text(problem).foregroundStyle(.secondary) }
         } header: {
             Text("Subscriptions").font(.lyceumHeadline)
