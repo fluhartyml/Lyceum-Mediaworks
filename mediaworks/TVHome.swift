@@ -338,6 +338,7 @@ struct TVPlayer: View {
     @State private var flash: String?
     @State private var showInfo = false
     @State private var trashStep = TrashStep.none
+    @AppStorage(InstantDelete.key) private var instantDelete = false
     @State private var showStats = false
     @AppStorage("tvAlwaysShowFileName") private var alwaysShowFileName = false
     @AppStorage("tvMediaProcessing") private var processing = false
@@ -448,7 +449,8 @@ struct TVPlayer: View {
         // REM  Only with Media File Processing on — his words, same day: "this should be kind of toggled behind the processing
         // REM  media files toggle". Off, hold ● is just the bar, as before.
         if press == .center, showInfo, theater.current != nil, trashStep != .none {
-            if trashStep == .offered { trashStep = .asking; peek() } else { trashCurrent() }
+            // Instant Delete on: the first click trashes it, no "Are you sure?" (his word 2026-12-07).
+            if trashStep == .offered, !instantDelete { trashStep = .asking; peek() } else { trashCurrent() }
             return
         }
         if press != .holdCenter { trashStep = .none }
@@ -771,6 +773,7 @@ struct TVSettingsSheet: View {
                             .foregroundStyle(Color.primary)   // .secondary faded the tint to near white on the focused row
                     }
                 }
+                Section("Deleting") { InstantDeleteToggle() }
                 Section("While a video plays") {
                     NoBlackBarsToggle()
                     Toggle("Always show the file name", isOn: $alwaysShowFileName)

@@ -1138,6 +1138,8 @@ struct FileLink: View {
     @State private var showInfo = false
     @State private var editing = false
     @State private var watching = false
+    @State private var confirmTrash = false
+    @AppStorage(InstantDelete.key) private var instantDelete = false
     #endif
     @State private var moving = false
 
@@ -1187,18 +1189,24 @@ struct FileLink: View {
                 // REM  unchecked i would like to long press on the file name and delete or move to another folder". The Mac
                 // REM  does the work (CacheRequest .moveItem / .trash). Delete is the Lyceum Trash — 30 days, undone on the
                 // REM  Mac — because only the Mac deletes instantly (platforms 003b).
-                // REM  NO "ARE YOU SURE" — his call, 2026-10-28: "there isnt an easy way to make a mistake and actually select
-                // REM  move to trash. since the delete isnt instant remove the are you sure". The 30-day Trash is the undo.
+                // REM  ASKS FIRST unless Instant Delete is on — his word 2026-12-07 (InstantDelete.swift). Until then it never asked
+                // REM  (his 2026-10-28 "since the delete isnt instant remove the are you sure").
                 Button("Move to Folder…") { onLeave?(); moving = true }
-                Button("Move to Trash", role: .destructive) { onLeave?(); library.send(CacheRequest(op: .trash, path: path)) }
+                Button("Move to Trash", role: .destructive) { if instantDelete { trash() } else { confirmTrash = true } }
             }
         }
+        .askBeforeTrash(file.info?.title ?? file.name, isPresented: $confirmTrash, trash: trash)
         .navigationDestination(isPresented: $showInfo) { CachedFileView(path: path, fallback: fallback).tvFooter() }
         .sheet(isPresented: $editing) { TVEditSheet(path: path, file: file).environment(library) }
         .sheet(isPresented: $moving) {
             MoveToFolderSheet(path: path, root: library.snapshot?.root) { library.send(CacheRequest(op: .moveItem, path: path, newName: $0)) }
         }
         .sheet(isPresented: $watching) { WatchlistSheet(path: path, title: file.info?.title ?? file.name).environment(library) }
+    }
+
+    private func trash() {
+        onLeave?()
+        library.send(CacheRequest(op: .trash, path: path))
     }
 
     // REM  PLAYING AN UNCHECKED SONG CHECKS IT FIRST — his ruling, 2026-10-15: "if a user highlights a media file and pressed
@@ -1318,6 +1326,8 @@ private struct CachedFileView: View {
     @State private var previewOn = false
     @State private var previewProblem: String?
     @State private var watching = false
+    @State private var confirmTrash = false
+    @AppStorage(InstantDelete.key) private var instantDelete = false
     private var current: String { renamedTo ?? path }
     private var picture: Data? { fullArt ?? file.info?.thumbnail }
     private var file: CachedFile { library.snapshot?.file(at: current) ?? fallback }
@@ -1344,7 +1354,6 @@ private struct CachedFileView: View {
     #if os(iOS)
     @State private var editing = false
     @State private var scraping = false
-    @State private var confirmTrash = false
     @State private var moving = false
     @State private var scraped: (Data?, [TagField: String])?
     #endif
@@ -1435,12 +1444,8 @@ private struct CachedFileView: View {
                 renamedTo = folder + "/" + name
             }
         }
-        .confirmationDialog("Move “\(file.name)” to the Trash?", isPresented: $confirmTrash, titleVisibility: .visible) {
-            Button("Move to Trash", role: .destructive) { library.send(CacheRequest(op: .trash, path: current)) }
-        } message: {
-            Text("Your Mac moves it to the Lyceum Trash, where it stays for 30 days. You can undo it on the Mac.")
-        }
         #endif
+        .askBeforeTrash(file.info?.title ?? file.name, isPresented: $confirmTrash, trash: trash)
     }
 
     // REM  ▶ PREVIEW AND ▶ PLAY — HIS DESIGN 2026-10-27: "preview plays in the card fit the left frames width or Play in the
@@ -1527,8 +1532,8 @@ private struct CachedFileView: View {
         renamedTo = list[here + by]
     }
 
-    // REM  MOVE TO TRASH ON THE CARD — his ask, 2026-10-28: "on the info card can it have a move to trash ?" No "are you
-    // REM  sure" (his call the same morning — the 30-day Lyceum Trash is the undo). The card moves on to the next file, or
+    // REM  MOVE TO TRASH ON THE CARD — his ask, 2026-10-28: "on the info card can it have a move to trash ?" It asks
+    // REM  first unless Instant Delete is on (his word 2026-12-07, InstantDelete.swift). The card moves on to the next file, or
     // REM  the one before if this was the last; with neither, it closes.
     private func trash() {
         let list = queue ?? library.snapshot?.siblings(of: current) ?? [current]
@@ -1539,7 +1544,11 @@ private struct CachedFileView: View {
         else if here > 0 { renamedTo = list[here - 1] }
         else { dismiss() }
     }
+    #else
+    private func trash() { library.send(CacheRequest(op: .trash, path: current)) }
     #endif
+
+    private func askOrTrash() { if instantDelete { trash() } else { confirmTrash = true } }
 
     /// The right frame: play, 👍 / 👎, and every line of the file's info — each one editable.
     private var details: some View {
@@ -1594,7 +1603,7 @@ private struct CachedFileView: View {
                     HStack(spacing: 12) {
                         Button { editing = true } label: { Label("Edit Tags…", systemImage: "tag") }
                         Button { scraping = true } label: { Label("Web Metadata Scraper…", systemImage: "globe") }
-                        Button(role: .destructive) { confirmTrash = true } label: { Label("Move to Trash", systemImage: "trash") }
+                        Button(role: .destructive) { askOrTrash() } label: { Label("Move to Trash", systemImage: "trash") }
                     }
                     .buttonStyle(.bordered)
                 }
@@ -1605,7 +1614,7 @@ private struct CachedFileView: View {
                     #if os(tvOS)
                     VStack(alignment: .leading, spacing: 14) {
                         thumbButtons
-                        Button(role: .destructive) { trash() } label: { Label("Move to Trash", systemImage: "trash") }
+                        Button(role: .destructive) { askOrTrash() } label: { Label("Move to Trash", systemImage: "trash") }
                     }
                     .buttonStyle(.bordered)
                     #else

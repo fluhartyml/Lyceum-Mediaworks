@@ -6,8 +6,7 @@
 //
 // REM  APPLE'S OWN PARTS ONLY (Grok's 1538 note, and his 2026-12-06 "dont do custom code is should comply with apples HIG"):
 // REM  List, Label, ProgressView, and an alert with a destructive button.
-// REM  DELETE ASKS FIRST here, unlike the TV's long-press Move to Trash (his 2026-10-28 "remove the are you sure"), because this
-// REM  Delete is a button on the row, one press from the video's name.
+// REM  DELETE ASKS FIRST. On iPhone, iPad and Apple TV, Instant Delete skips the question (his word 2026-12-07, InstantDelete.swift).
 //
 
 import SwiftUI
@@ -92,6 +91,7 @@ private struct SubscriptionDayList: View {
     @Environment(MacLibrary.self) private var library
     @State private var deleting: String?
     @State private var moving: MovingFile?
+    @AppStorage(InstantDelete.key) private var instantDelete = false
     // REM  KEEP YOUR PLACE AFTER A DELETE — his catch, 2026-10-28, as in the folder list.
     @FocusState private var focused: String?
     @State private var landing: String?
@@ -149,10 +149,7 @@ private struct SubscriptionDayList: View {
         .navigationTitle(SubscriptionDay(name: name, paths: []).shortTitle)
         .alert("Delete “\(deleting.map(title) ?? "")”?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                presenting: deleting) { path in
-            Button("Delete", role: .destructive) {
-                land(after: path)
-                library.send(CacheRequest(op: .trash, path: path))
-            }
+            Button("Delete", role: .destructive) { trash(path) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("Your Mac moves the video to the library's Trash, where it stays 30 days.")
@@ -174,18 +171,23 @@ private struct SubscriptionDayList: View {
         landing = i + 1 < paths.count ? paths[i + 1] : (i > 0 ? paths[i - 1] : nil)
     }
 
+    private func trash(_ path: String) {
+        land(after: path)
+        library.send(CacheRequest(op: .trash, path: path))
+    }
+
     private func moveButton(_ path: String) -> some View {
         Button { moving = MovingFile(path: path) } label: { Label("Move to Folder", systemImage: "folder").frame(minHeight: 44) }
             .accessibilityHint("Keeps \(title(path)) in a folder you choose")
     }
 
     private func deleteButton(_ path: String) -> some View {
-        Button(role: .destructive) { deleting = path } label: { Label("Delete", systemImage: "trash").frame(minHeight: 44) }
+        Button(role: .destructive) { if instantDelete { trash(path) } else { deleting = path } } label: { Label("Delete", systemImage: "trash").frame(minHeight: 44) }
             #if os(iOS)
             .tint(.red)
             .foregroundStyle(.red)
             #endif
-            .accessibilityHint("Moves \(title(path)) to the library's Trash, after asking")
+            .accessibilityHint("Moves \(title(path)) to the library's Trash\(instantDelete ? "" : ", after asking")")
     }
 }
 #endif

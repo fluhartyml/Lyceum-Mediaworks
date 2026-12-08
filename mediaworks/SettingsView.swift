@@ -67,12 +67,18 @@ struct SettingsView: View {
             } header: {
                 Text("Playback").font(.lyceumHeadline)
             }
+            if !deviceOnly {
             Section {
+                #if os(macOS)
                 Toggle("Delete instantly (skip the 30-day Trash)", isOn: $instantDelete)
                     .font(.lyceumBody)
                     .info("On — a deleted file is gone at once and cannot be recovered.\n\nOff — it waits 30 days in the library's own Trash, then is removed.")
+                #else
+                InstantDeleteToggle().font(.lyceumBody)
+                #endif
             } header: {
                 Text("Deleting").font(.lyceumHeadline)
+            }
             }
 
             // REM  HIS ASK, 2026-10-08: "can the glyphs with text be a setting?" — labels under the pane buttons
