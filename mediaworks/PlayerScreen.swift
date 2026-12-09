@@ -3,7 +3,8 @@
 //  mediaworks
 //
 //  027 — APPLE'S VIDEO PLAYER on iPhone and iPad. Play, pause, scrubbing, subtitles, audio language and AirPlay are all
-//  Apple's (AVPlayerViewController). Around it, a standard screen: Close at the top, and our six actions in the bottom bar.
+//  Apple's (AVPlayerViewController), and so are their names for VoiceOver and Voice Control (line 035). Around it, a
+//  standard screen: Close at the top, and our six actions in the bottom bar.
 //
 // REM  HIS RULING, 2026-12-08: "apple trumps the custom code". This replaces our own player of 2026-10-10 (P02–P09): the tap,
 // REM  double-tap, swipe and long-press gestures, our scrubber and our control strip.
@@ -169,6 +170,10 @@ private struct SongScreen: View {
     @State private var length = 1.0
     @State private var scrubbing = false
 
+    private static func spoken(_ seconds: Double) -> String {
+        Duration.seconds(seconds.rounded(.down)).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
+    }
+
     var body: some View {
         // Black when there is no screensaver to show.
         ZStack { Color.black; SongBackdrop(saver: player.saver) }
@@ -179,6 +184,8 @@ private struct SongScreen: View {
                         scrubbing = editing
                         if !editing { player.player.seek(to: CMTime(seconds: position, preferredTimescale: 600)) }
                     }
+                    // Line 035: VoiceOver says the time, not a percentage.
+                    .accessibilityValue("\(Self.spoken(position)) of \(Self.spoken(length))")
                     HStack(spacing: 40) {
                         Button("Back 10 Seconds", systemImage: "10.arrow.trianglehead.counterclockwise") { player.skip(-10) }
                         Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill") { player.togglePlay() }

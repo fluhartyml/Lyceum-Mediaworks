@@ -1160,6 +1160,7 @@ final class mediaworksUITests: XCTestCase {
         sleep(3)
         snap("1 Player", app)
         checkSix("player")
+        checkNames("video", app)
         app.buttons["Next"].tap()
         XCTAssertTrue(app.navigationBars["Test Movie B"].waitForExistence(timeout: 10), "Next did not play the next one")
         // Past 3 seconds, Previous starts this one over, and a second press goes back.
@@ -1170,6 +1171,10 @@ final class mediaworksUITests: XCTestCase {
         snapScreen("2a After Previous")
         sleep(2)
         snapScreen("2b Two seconds later")
+        // An iPhone, or a closed Duo: an open Duo is wider than 500 points and is left to Apple's player.
+        let start = app.windows.firstMatch.frame
+        let narrow = start.width < start.height && start.width < 500
+        print("BUTTONS window", start)
         // A tap shows Apple's controls. They hide again in seconds, so nothing comes between this and Full Screen.
         // REM  Never in the middle: Apple's pause button is there, and a second tap paused the video (2026-12-08).
         let full = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'enter full screen'")).firstMatch
@@ -1177,10 +1182,6 @@ final class mediaworksUITests: XCTestCase {
             app.otherElements["Video"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
             _ = full.waitForExistence(timeout: 2)
         }
-        // An iPhone, or a closed Duo: an open Duo is wider than 500 points and is left to Apple's player.
-        let start = app.windows.firstMatch.frame
-        let narrow = start.width < start.height && start.width < 500
-        print("BUTTONS window", start)
         full.tap()
         sleep(6)        // Apple's controls have faded by then, so only the picture can change
         snapScreen("3 Full screen")
@@ -1287,9 +1288,24 @@ final class mediaworksUITests: XCTestCase {
         sleep(3)
         snap("Song", app)
         XCTAssertTrue(app.buttons["Back 10 Seconds"].exists && app.buttons["Forward 10 Seconds"].exists, "The song has no screen of its own")
+        // Line 035: the slider speaks in time, and everything has a name.
+        let spoken = app.sliders.firstMatch.value as? String ?? ""
+        print("BUTTONS slider says: \(spoken)")
+        XCTAssertTrue(spoken.contains("second") || spoken.contains("minute"), "The slider does not say the time: \(spoken)")
+        checkNames("song", app)
         checkMoving("behind a song")
         app.buttons["Close"].tap()
         XCTAssertTrue(song.waitForExistence(timeout: 5), "Close did not go back to the list")
+    }
+
+    /// Line 035: Voice Control and VoiceOver can only use what has a name. Apple's audit, and every button, switch and slider.
+    private func checkNames(_ screen: String, _ app: XCUIApplication) {
+        for kind in [app.buttons, app.switches, app.sliders] {
+            for one in kind.allElementsBoundByIndex where one.exists && one.isHittable {
+                XCTAssertFalse(one.label.isEmpty, "Something on the \(screen) screen has no name: \(one.frame)")
+            }
+        }
+        do { try app.performAccessibilityAudit(for: [.sufficientElementDescription]) } catch { XCTFail("Names on the \(screen) screen: \(error)") }
     }
 
     private func audit(_ screen: String, _ app: XCUIApplication) {
