@@ -150,15 +150,31 @@ final class PhonePlayer {
     private func advance(ended: Bool) {
         switch order.advance(ended: ended, modes: PlayModes.shared, isPlayable: isPlayable) {
         case .load: load()
-        case .replay: player.seek(to: .zero); player.play(); isPlaying = true
+        case .replay: isPlaying = true; startOver()
         case .stop: stop()
         }
     }
 
     /// Back to the start of this one if it has played a few seconds; otherwise the one before.
     func previous() {
-        if player.currentTime().seconds > 3 || !order.back(isPlayable: isPlayable) { player.seek(to: .zero); return }
+        if player.currentTime().seconds > 3 || !order.back(isPlayable: isPlayable) { startOver(); return }
         load()
+    }
+
+    /// Plays this one again from its first frame. A paused video goes back to the start and stays paused.
+    // REM  PAUSED WHILE IT JUMPS, his 2026-12-08: "fix the missing first subtitle line". Jumping to the start of a PLAYING video
+    // REM  lost its first subtitle line in 3 of 6 tries (iPad simulator); paused first, it showed in 6 of 6.
+    // REM  `isStarting` keeps the pause out of `isPlaying`, so a Pause pressed during the jump is still obeyed.
+    private func startOver() {
+        guard !isStarting, let item = player.currentItem else { player.seek(to: .zero); return }
+        isStarting = true
+        player.pause()
+        Task {
+            await player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+            guard player.currentItem === item else { return }      // another one is starting now
+            isStarting = false
+            if isPlaying { player.play() }
+        }
     }
 
     func stop() {

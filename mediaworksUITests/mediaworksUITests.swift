@@ -6,6 +6,7 @@
 //
 
 import XCTest
+import Vision
 
 final class mediaworksUITests: XCTestCase {
 
@@ -757,14 +758,36 @@ final class mediaworksUITests: XCTestCase {
         spanish.tap()
         sleep(2)
         snapScreen("Spanish picked")
+        // On an iPhone Apple's menu stays open after the pick, and the next tap only closes it.
+        for _ in 0..<3 where language.exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.2)).tap(); sleep(1) }
+        XCTAssertFalse(language.exists, "Apple's Subtitles menu did not close")
         // Previous starts the movie over; its first line, "Hola there & welcome", shows from 1 to 4 seconds.
-        if !app.buttons["Previous"].isHittable { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap() }
-        app.buttons["Previous"].tap()
-        usleep(1_500_000)
-        snapScreen("Spanish showing")
+        // REM  SIX TIMES, AND THE WORDS ARE READ OFF THE SCREEN: the line went missing in about half the tries, and a single
+        // REM  screenshot nobody read passed this test (2026-12-08).
+        for n in 1...6 {
+            sleep(5)
+            app.buttons["Previous"].tap()
+            usleep(800_000)
+            let shot = XCUIScreen.main.screenshot()
+            let picture = XCTAttachment(screenshot: shot)
+            picture.name = "Start \(n)"
+            picture.lifetime = .keepAlways
+            add(picture)
+            let words = try wordsOn(shot)
+            print("BUTTONS start \(n):", words)
+            XCTAssertTrue(words.contains { $0.localizedCaseInsensitiveContains("welcome") }, "Start \(n): the first subtitle line is missing")
+        }
         // The second line, "Esta crosses the six second mark", shows from 5 to 9 seconds.
         sleep(3)
         snapScreen("Spanish second line")
+    }
+
+    /// The text a person would read on the screen.
+    private func wordsOn(_ shot: XCUIScreenshot) throws -> [String] {
+        guard let image = shot.image.cgImage else { return [] }
+        let request = VNRecognizeTextRequest()
+        try VNImageRequestHandler(cgImage: image).perform([request])
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
     }
 
     /// The picture changes over two seconds, so the video is playing.
