@@ -467,6 +467,18 @@ private struct LibraryFoot: View {
     let snapshot: LibrarySnapshot
     let library: MacLibrary
 
+    /// At the end of the list instead of over it.
+    // REM  ALWAYS ON THE APPLE TV, his 2026-12-08: "you dont see the top rows or the botttom rows because the frosted band goes from
+    // REM  cler to black". The band covered a quarter of the screen and six rows were left. Apple TV fades a row as it leaves
+    // REM  the edge of a list, and its switch for that (scrollEdgeEffectHidden) changes nothing there (simulator, tvOS 27).
+    static func scrolls(_ size: DynamicTypeSize) -> Bool {
+        #if os(tvOS)
+        true
+        #else
+        size.isAccessibilitySize
+        #endif
+    }
+
     var body: some View {
         // REM  ONE THING PER LINE — his layout, 2026-10-17, after "the status / feedback to user is disorganized
         // REM  and doesnt look good": "from homelab b, build ca7b105, oct 17 2026 10:18, 69/2280 on this device
@@ -586,7 +598,7 @@ struct MacLibraryView: View {
                     }
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         // Line 023: at the accessibility text sizes it would cover a third of the screen, so it scrolls with the list.
-                        if !textSize.isAccessibilitySize {
+                        if !LibraryFoot.scrolls(textSize) {
                             LibraryFoot(snapshot: snapshot, library: library)
                                 .frame(maxWidth: .infinity)
                                 .padding(8)
@@ -884,8 +896,14 @@ private struct CachedFolderList: View {
                 }, step: canOrder ? step(file.name, in: shownFiles.map(\.name)) : nil)
             }
             .onMove(perform: canOrder ? { from, to in move(shownFiles.map(\.name), from, to) } : nil)
-            if isTop, textSize.isAccessibilitySize, let snapshot = library.snapshot {
-                Section { LibraryFoot(snapshot: snapshot, library: library) }
+            if isTop, LibraryFoot.scrolls(textSize), let snapshot = library.snapshot {
+                Section {
+                    LibraryFoot(snapshot: snapshot, library: library)
+                        #if os(tvOS)
+                        .frame(maxWidth: .infinity)
+                        .focusable()        // so the remote can scroll down to it
+                        #endif
+                }
             }
         }
         #if os(iOS)
@@ -903,6 +921,8 @@ private struct CachedFolderList: View {
         .navigationTitle(isTop ? (mediaOnly ? "Lyceum Media" : "Lyceum Library") : folder.name)
         #else
         .navigationTitle(folder.name)
+        // The top page: the tab above already says Library, and the title's space goes to the rows (LibraryFoot).
+        .toolbarVisibility(isTop ? .hidden : .automatic, for: .navigationBar)
         #endif
     }
 

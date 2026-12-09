@@ -519,6 +519,28 @@ final class mediaworksUITests: XCTestCase {
     }
     #endif
 
+    // REM  NO FADED ROWS, his 2026-12-08: "you dont see the top rows or the botttom rows because the frosted band goes from cler
+    // REM  to black". Pictures of a long list in the middle and at its end, on the top page. Needs a library with 30 folders.
+    #if os(tvOS)
+    @MainActor
+    func testTVLongListEdges() throws {
+        guard ProcessInfo.processInfo.environment["TEST_MAC"] != nil else { throw XCTSkip("Needs the Test Mac") }
+        let app = XCUIApplication(), remote = XCUIRemote.shared
+        app.launchArguments += ["-iconBadgeAsked", "YES"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 30), "No tab bar")
+        sleep(5)
+        snap("F0 Start", app)
+        for _ in 0..<16 { remote.press(.down); usleep(400_000) }
+        sleep(2); snap("F1 Middle going down", app)
+        for _ in 0..<5 { remote.press(.up); usleep(400_000) }
+        sleep(2); snap("F2 Middle going up", app)
+        for _ in 0..<30 { remote.press(.down); usleep(300_000) }
+        sleep(2); snap("F3 End", app)
+        XCTAssertTrue(app.staticTexts["From Test Mac"].firstMatch.exists, "The build text is not at the end")
+    }
+    #endif
+
     // REM  A DELETE OR MOVE THAT FAILS (line 031), against a Test Mac that refuses "First", never answers about "Second", takes the
     // REM  move of "First" and fails it afterwards, and deletes "Third". The first two come back with Apple's alert; Third just goes.
     #if os(iOS)
