@@ -959,6 +959,22 @@ final class mediaworksUITests: XCTestCase {
         XCTAssertTrue(tabs.exists || app.buttons["Play All"].firstMatch.exists, "Back does not leave the player")
     }
 
+    // REM  LINE 026, SIRI AND SHORTCUTS: a pick handed in the way Siri would (SiriShortcuts.swift) waits for the library, then
+    // REM  plays in Apple's player with no tap. Needs the Test Mac.
+    @MainActor
+    func testTVSiriPickPlays() throws {
+        guard ProcessInfo.processInfo.environment["TEST_MAC"] != nil else { throw XCTSkip("Needs a Test Mac that streams") }
+        let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-siriPickForTests", "Subscriptions/2026 12 08/One - Third.mp4"]
+        app.launch()
+        sleep(16)
+        snap("Siri pick", app)
+        XCTAssertFalse(app.tabBars.firstMatch.isHittable, "The pick did not open the player")
+        XCTAssertFalse(app.buttons["Play All"].firstMatch.exists, "Still on a list, not playing")
+        sleep(4)
+        snap("Siri pick later", app)
+    }
+
     // The bar's own buttons with Media File Processing on: Shuffle and Repeat change, Move to Trash asks first, Thumbs Up moves on.
     @MainActor
     func testTVApplesBarButtons() throws {

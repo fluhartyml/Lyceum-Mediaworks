@@ -235,6 +235,15 @@ struct PhoneHome: View {
         player.play(path, in: library.playable(snapshot.siblings(of: path)))
     }
 
+    /// Line 026: a title or playlist asked for through Siri or Shortcuts (SiriShortcuts.swift), once the library is here.
+    private func openSiriPick() {
+        guard let pick = SiriPick.shared.request, let snapshot = library.snapshot, snapshot.file(at: pick.path) != nil else { return }
+        SiriPick.shared.request = nil
+        player.showingSettings = false
+        let queue = library.playable(pick.queue.isEmpty ? snapshot.siblings(of: pick.path) : pick.queue)
+        player.play(pick.path, in: queue.contains(pick.path) ? queue : [pick.path])
+    }
+
     var body: some View {
         @Bindable var player = player
         TabView(selection: $player.module) {
@@ -268,7 +277,10 @@ struct PhoneHome: View {
         .task { await remote.keepWatching() }
         .onChange(of: phase) { if phase == .active { remote.wake() } }
         .onChange(of: library.searchPick, initial: true) { openSearchPick() }
-        .onChange(of: library.snapshot?.made) { openSearchPick() }
+        .onChange(of: library.snapshot?.made) { openSearchPick(); openSiriPick() }
+        // Line 026: Siri and Shortcuts (SiriShortcuts.swift).
+        .onChange(of: SiriPick.shared.request, initial: true) { openSiriPick() }
+        .onChange(of: library.snapshot?.playlists?.keys.sorted()) { MediaworksShortcuts.libraryChanged() }
         // REM  THE iPHONE RELAY for imports (ImportJobs.swift) — while the app is open.
         .task { ImportRelay.shared.start() }
         .onAppear {

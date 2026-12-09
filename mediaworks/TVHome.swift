@@ -48,6 +48,14 @@ struct TVHome: View {
         theater.play(path, in: queue.contains(path) ? queue : [path])
     }
 
+    /// Line 026: a title or playlist asked for through Siri or Shortcuts (SiriShortcuts.swift), once the library is here.
+    private func openSiriPick() {
+        guard let pick = SiriPick.shared.request, let snapshot = library.snapshot, snapshot.file(at: pick.path) != nil else { return }
+        SiriPick.shared.request = nil
+        let queue = library.playable(pick.queue.isEmpty ? snapshot.siblings(of: pick.path) : pick.queue)
+        theater.play(pick.path, in: queue.contains(pick.path) ? queue : [pick.path])
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             // REM  SETTINGS and INFO — his ask, 2026-10-10: "add a settings sheet and an info sheet that has our standard
@@ -95,7 +103,10 @@ struct TVHome: View {
             if scenePhase != .active { Task { await TopShelfFeed.refresh(library.snapshot) } }
             if scenePhase == .background { TopShelfFeed.askForLater() }
         }
-        .onChange(of: library.snapshot == nil) { openFromShelf() }
+        .onChange(of: library.snapshot == nil) { openFromShelf(); openSiriPick() }
+        // Line 026: Siri and Shortcuts (SiriShortcuts.swift).
+        .onChange(of: SiriPick.shared.request, initial: true) { openSiriPick() }
+        .onChange(of: library.snapshot?.playlists?.keys.sorted()) { MediaworksShortcuts.libraryChanged() }
         .onOpenURL { url in
             shelfPick = TopShelfFeed.path(from: url)?.path
             openFromShelf()

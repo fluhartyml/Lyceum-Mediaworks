@@ -51,6 +51,17 @@ struct ContentView: View {
         library.mode = .theater
     }
 
+    /// Line 026: a title or playlist asked for through Siri or Shortcuts (SiriShortcuts.swift), once the library is here.
+    /// The queue goes in before the file, so the Theater goes on through the playlist or folder.
+    private func openSiriPick() {
+        guard let pick = SiriPick.shared.request, let snapshot = LibraryCatalog.shared.snapshot, snapshot.file(at: pick.path) != nil else { return }
+        SiriPick.shared.request = nil
+        let queue = (pick.queue.isEmpty ? snapshot.siblings(of: pick.path) : pick.queue).filter { snapshot.file(at: $0)?.isChecked ?? true }
+        library.theaterQueue = (queue.contains(pick.path) ? queue : [pick.path]).map { LyceumPlace.url($0) }
+        library.nowPlaying = LyceumPlace.url(pick.path)
+        library.mode = .theater
+    }
+
     /// Line 015: the Continue Watching row above the Mac's library, when there is something in it.
     private func withContinueWatching(@ViewBuilder _ view: () -> some View) -> some View {
         let snapshot = LibraryCatalog.shared.snapshot
@@ -162,7 +173,10 @@ struct ContentView: View {
             if let snapshot = LibraryCatalog.shared.snapshot, snapshot.root.fileCount > 0 { await LibrarySearch.shared.update(snapshot) }
         }
         .onContinueUserActivity(CSSearchableItemActionType) { searchPick = LibrarySearch.path(from: $0); openSearchPick() }
-        .onChange(of: LibraryCatalog.shared.snapshot?.made) { openSearchPick() }
+        .onChange(of: LibraryCatalog.shared.snapshot?.made) { openSearchPick(); openSiriPick() }
+        // Line 026: Siri and Shortcuts (SiriShortcuts.swift).
+        .onChange(of: SiriPick.shared.request, initial: true) { openSiriPick() }
+        .onChange(of: LibraryCatalog.shared.snapshot?.playlists?.keys.sorted()) { MediaworksShortcuts.libraryChanged() }
         // REM  E-012.1 (2): Apple Music starting stops the Theater's file (AppleMusic.swift).
         .task { AppleMusicPlayback.shared.stopOthers = { [library] in library.nowPlaying = nil } }
         #elseif os(iOS)
