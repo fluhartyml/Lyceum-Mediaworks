@@ -236,6 +236,7 @@ final class TVTheater {
             guard let url = await MacLibrary.playURL(path) else { problem = "Your Mac is out of reach."; return }   // E-013
             problem = nil
             let item = AVPlayerItem(url: url)
+            item.externalMetadata = [Self.titleTag((path as NSString).deletingPathExtension.components(separatedBy: "/").last ?? path)]
             player.replaceCurrentItem(with: item)
             stats.attach(player)
             stats.watch(item, name: (path as NSString).lastPathComponent, path: path)
@@ -255,6 +256,15 @@ final class TVTheater {
         }
     }
 
+    /// The name Apple's player shows over its bar.
+    private static func titleTag(_ title: String) -> AVMetadataItem {
+        let tag = AVMutableMetadataItem()
+        tag.identifier = .commonIdentifierTitle
+        tag.value = title as NSString
+        tag.extendedLanguageTag = "und"
+        return tag
+    }
+
     /// Asked before moving on — a file unchecked since the queue was made (a 👎) is skipped (PL9).
     var isPlayable: (String) -> Bool = { _ in true }
 
@@ -264,16 +274,29 @@ final class TVTheater {
     private func advance(ended: Bool) {
         switch order.advance(ended: ended, modes: PlayModes.shared, isPlayable: isPlayable) {
         case .load: load()
-        case .replay: player.seek(to: .zero); player.play()
+        case .replay: startOver(playing: true)
         case .stop: stop()
         }
     }
 
     func previous() {
-        if player.currentTime().seconds > 3 { player.seek(to: .zero) }
-        else if order.back(isPlayable: isPlayable) { load() }
-        else { player.seek(to: .zero) }
+        if player.currentTime().seconds <= 3, order.back(isPlayable: isPlayable) { load() } else { startOver(playing: isPlaying) }
     }
+
+    // REM  PAUSED WHILE IT JUMPS, as on the iPhone (PhonePlayer.startOver): jumping to the start of a playing video lost its
+    // REM  first subtitle line in half the tries.
+    private func startOver(playing: Bool) {
+        guard !startingOver, let item = player.currentItem else { return }
+        startingOver = true
+        player.pause()
+        Task {
+            await player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+            startingOver = false
+            if playing, player.currentItem === item { player.play() }
+        }
+    }
+    @ObservationIgnored private var startingOver = false
+
     func skip(_ seconds: Double) {
         player.seek(to: CMTime(seconds: max(0, player.currentTime().seconds + seconds), preferredTimescale: 600))
     }
@@ -409,6 +432,11 @@ struct TVPlayer: View {
     @AppStorage("tvMediaProcessing") private var processing = false
     @AppStorage(ListenMode.key) private var listenMode = ListenMode.automatic
     private var listening: Bool { listenMode.isListening(to: theater.current.flatMap { library.snapshot?.file(at: $0) }) }
+    /// Apple's bar is on the screen.
+    @State private var barShown = false
+    private var usesApplePlayer: Bool {
+        !listening && theater.current.flatMap { library.snapshot?.file(at: $0) }?.kind != "audio"
+    }
     private var podcast: Bool { theater.current.map { library.snapshot?.isPodcast($0) == true } ?? false }
     @State private var note: String?
     @State private var noteID = 0
@@ -417,8 +445,16 @@ struct TVPlayer: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            RemotePlayerView(player: theater.player, handle: handle)
-                .ignoresSafeArea()
+            // 027: a video plays in Apple's player; a song, and everything in Listen Mode, keeps this app's own screen.
+            if usesApplePlayer {
+                TVApplePlayer(theater: theater, shuffle: modes.shuffle, repeatMode: modes.repeatMode, offersTrash: processing,
+                              trashesAtOnce: instantDelete, barShown: $barShown, press: handle, trash: trashCurrent)
+                    .ignoresSafeArea()
+                    .onDisappear { barShown = false }
+            } else {
+                RemotePlayerView(player: theater.player, handle: handle)
+                    .ignoresSafeArea()
+            }
             // E-012.1: a song's screensaver. Never focused or pressed — the remote still talks to the player under it.
             // E-014: or its visualizer.
             if theater.saver.isShowing { SongBackdrop(saver: theater.saver).ignoresSafeArea() }
@@ -433,9 +469,11 @@ struct TVPlayer: View {
                 .padding(.top, 60)
                 .transition(.opacity)
             }
-            if showInfo || alwaysShowFileName || theater.problem != nil { infoBar }
+            if ((showInfo || alwaysShowFileName) && !barShown) || theater.problem != nil { infoBar }
             if showStats { TVStatsPanel(stats: theater.stats, path: theater.current) }
         }
+        // Back hides the stats first. Otherwise it is Apple's: it hides the bar, then leaves.
+        .onExitCommand(perform: usesApplePlayer && showStats ? { withAnimation { showStats = false } } : nil)
         .onDisappear { if !theater.presented { theater.player.pause() } }
         .onAppear { peek(for: 5) }
         .onChange(of: theater.current) { peek(for: 5) }
@@ -451,7 +489,7 @@ struct TVPlayer: View {
                 // REM  ovrt the bottom where you have the file name showing, that area can be where the media controls can be";
                 // REM  2026-10-12: "put a status bar with time and time rremaining". The buttons are the remote's keys: each lights
                 // REM  when its key is pressed, and play / pause shows which the video is doing. Shown with every peek.
-                if showInfo, theater.current != nil {
+                if showInfo, !usesApplePlayer, theater.current != nil {
                     HStack(spacing: 70) {
                         ForEach(TVControl.allCases, id: \.self) { control in
                             Image(systemName: control == .playPause ? (theater.playing ? "pause.fill" : "play.fill") : control.symbol(podcast: listening && podcast))
@@ -493,7 +531,7 @@ struct TVPlayer: View {
                         .background(trashStep == .offered ? Color.white.opacity(0.25) : Color.red, in: Capsule())
                 }
                 // The key line only with a peek — "always" keeps just the file name on screen.
-                if showInfo {
+                if showInfo, !usesApplePlayer {
                     Text(listening ? "Listen Mode   " + (podcast ? "◀︎ back 15 s   ▶︎ ahead 30 s   hold ◀︎ previous   hold ▶︎ next" : "◀︎ previous song   ▶︎ next song")
                          + "   ▲ ▼ visualizer colors   hold ● bar   hold ▼ stats" :
                          ((processing ? "Processing   ▲ 👍 uncheck + next   ▼ 👎 uncheck + next" : "▲ 👍   ▼ 👎 + next")

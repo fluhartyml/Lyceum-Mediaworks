@@ -461,14 +461,150 @@ final class mediaworksUITests: XCTestCase {
         func keys(_ words: String) -> Bool {
             app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.waitForExistence(timeout: 4)
         }
-        XCTAssertTrue(keys("back 5 s"), "A video does not have the video keys")
+        // Since line 027 a video plays in Apple's player, so none of our key lines show.
+        XCTAssertFalse(keys("hold ◀︎"), "A video does not play in Apple's player")
         snap("1 Video", app)
-        remote.press(.right, forDuration: 1)
+        pressInBar("Next", app)
         XCTAssertTrue(keys("back 15 s"), "An audio podcast did not turn Listen Mode on")
         snap("2 Podcast", app)
         remote.press(.left, forDuration: 1)
-        XCTAssertTrue(keys("back 5 s"), "Listen Mode stayed on for a video")
+        sleep(6)
+        XCTAssertFalse(keys("hold ◀︎"), "Listen Mode stayed on for a video")
         snap("3 Video again", app)
+    }
+
+    // REM  APPLE'S PLAYER ON THE APPLE TV (line 027, TVApplePlayer.swift). Needs a Mac named "Test Mac" that streams a video with
+    // REM  baked-in black bars and Spanish subtitles; without one it is skipped.
+    @MainActor
+    func testTVApplesPlayer() throws {
+        guard ProcessInfo.processInfo.environment["TEST_MAC"] != nil else { throw XCTSkip("Needs a Test Mac that streams") }
+        let app = XCUIApplication(), remote = XCUIRemote.shared
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-subscriptionsNewestFirst", "NO", "-tvListenModeChoice", "automatic", "-playShuffle", "NO", "-playRepeat", "off"]
+        app.launch()
+        let tabs = app.tabBars.firstMatch
+        XCTAssertTrue(tabs.waitForExistence(timeout: 30), "No tab bar")
+        for _ in 0..<6 where !tabs.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists { remote.press(.up) }
+        for _ in 0..<4 where !subscriptionsTab(app).hasFocus { remote.press(.right); sleep(1) }
+        for _ in 0..<4 { remote.press(.down); sleep(1) }   // Check, Podcasts, Tuesday, Monday: two videos
+        remote.press(.select); sleep(2)
+        snap("0 Day", app)
+        remote.press(.select); sleep(14)                   // Play All
+        // Only the top of the picture, made small: Apple's bar fades in and out below it.
+        func top() -> [UInt8] {
+            var pixels = [UInt8](repeating: 0, count: 64 * 12)
+            guard let image = XCUIScreen.main.screenshot().image.cgImage,
+                  let part = image.cropping(to: CGRect(x: 0, y: 0, width: image.width, height: image.height * 3 / 10)) else { return pixels }
+            pixels.withUnsafeMutableBytes {
+                CGContext(data: $0.baseAddress, width: 64, height: 12, bitsPerComponent: 8, bytesPerRow: 64, space: CGColorSpaceCreateDeviceGray(),
+                          bitmapInfo: CGImageAlphaInfo.none.rawValue)?.draw(part, in: CGRect(x: 0, y: 0, width: 64, height: 12))
+            }
+            return pixels
+        }
+        func moves() -> Bool {
+            let before = top(); sleep(2)
+            return zip(before, top()).filter { abs(Int($0) - Int($1)) > 12 }.count > 8
+        }
+        func stats() -> Bool { app.staticTexts["hold ▼ to hide"].exists }
+        snap("1 Playing", app)
+        XCTAssertTrue(moves(), "The video does not play")
+        remote.press(.playPause); sleep(7)
+        snap("2 Paused", app)
+        XCTAssertFalse(moves(), "Play/Pause did not pause")
+        remote.press(.playPause); sleep(6)
+        XCTAssertTrue(moves(), "Play/Pause did not play again")
+        remote.press(.down, forDuration: 1); sleep(1)
+        snap("3 Stats", app)
+        XCTAssertTrue(stats(), "Holding down does not show the stats")
+        remote.press(.menu); sleep(1)
+        XCTAssertFalse(stats(), "Back does not hide the stats")
+        XCTAssertFalse(tabs.exists && tabs.isHittable, "Back left the player with the stats up")
+        snap("4 Stats hidden", app)
+        pressInBar("Next", app); sleep(8)
+        snap("5 Second", app)
+        pressInBar("Previous", app); sleep(8)
+        snap("6 After Previous", app)
+        // Subtitles on: Apple's whole picture with its lines. The first line shows from 1 to 4 seconds.
+        pressInBar("Subtitles", app); sleep(1)
+        snap("6a Subtitles menu", app)
+        remote.press(.select); sleep(2)                    // On
+        snap("6b Subtitles on", app)
+        remote.press(.menu); sleep(1)
+        pressInBar("Previous", app)
+        var lines = false
+        for n in 1...6 {
+            let shot = XCUIScreen.main.screenshot()
+            let a = XCTAttachment(screenshot: shot); a.name = "6c Lines \(n)"; a.lifetime = .keepAlways; add(a)
+            let words = try wordsOn(shot)
+            print("WORDS", words)
+            if words.contains(where: { $0.localizedCaseInsensitiveContains("welcome") }) { lines = true }
+            usleep(500_000)
+        }
+        XCTAssertTrue(lines, "The first subtitle line is missing")
+        pressInBar("Subtitles", app); sleep(1)
+        remote.press(.down); sleep(1); remote.press(.select); sleep(2)   // Off
+        snap("6d Subtitles off", app)
+        remote.press(.menu); sleep(1)
+        // With the bar up, down moves through it and never rates.
+        remote.press(.select); sleep(1); remote.press(.up); sleep(1); remote.press(.down); sleep(1)
+        snap("7 Down in the bar", app)
+        remote.press(.playPause); sleep(7)
+        snap("8 Playing on", app)
+        remote.press(.down); usleep(500_000)
+        snap("9 Thumbs Down", app)
+        sleep(6)
+        remote.press(.menu); sleep(3)
+        snap("10 Left the player", app)
+        XCTAssertTrue(tabs.exists || app.buttons["Play All"].firstMatch.exists, "Back does not leave the player")
+    }
+
+    // The bar's own buttons with Media File Processing on: Shuffle and Repeat change, Move to Trash asks first, Thumbs Up moves on.
+    @MainActor
+    func testTVApplesBarButtons() throws {
+        guard ProcessInfo.processInfo.environment["TEST_MAC"] != nil else { throw XCTSkip("Needs a Test Mac that streams") }
+        let app = XCUIApplication(), remote = XCUIRemote.shared
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-subscriptionsNewestFirst", "NO", "-tvListenModeChoice", "automatic", "-tvMediaProcessing", "YES", "-deviceInstantDelete", "NO"]
+        app.launch()
+        let tabs = app.tabBars.firstMatch
+        XCTAssertTrue(tabs.waitForExistence(timeout: 30), "No tab bar")
+        for _ in 0..<6 where !tabs.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists { remote.press(.up) }
+        for _ in 0..<4 where !subscriptionsTab(app).hasFocus { remote.press(.right); sleep(1) }
+        for _ in 0..<4 { remote.press(.down); sleep(1) }
+        remote.press(.select); sleep(2)
+        remote.press(.select); sleep(12)                   // Play All
+        func playing(_ name: String) -> Bool { app.staticTexts[name].firstMatch.waitForExistence(timeout: 3) }
+        pressInBar("Shuffle Off", app)
+        XCTAssertTrue(app.cells["Shuffle On"].firstMatch.waitForExistence(timeout: 3), "Shuffle did not turn on")
+        snap("1 Shuffle on", app)
+        remote.press(.menu); sleep(1)
+        pressInBar("Shuffle On", app); remote.press(.menu); sleep(1)
+        pressInBar("Repeat Off", app)
+        XCTAssertTrue(app.cells["Repeat All"].firstMatch.waitForExistence(timeout: 3), "Repeat did not change")
+        remote.press(.menu); sleep(1)
+        pressInBar("Move to Trash", app); sleep(1)
+        snap("2 Trash asks", app)
+        XCTAssertTrue(playing("One - First"), "The first click already trashed it")
+        remote.press(.menu); sleep(1); remote.press(.menu); sleep(2)
+        snap("3 Trash backed out", app)
+        pressInBar("Thumbs Up", app); sleep(6)
+        remote.press(.up); sleep(1)
+        snap("4 After Thumbs Up", app)
+        XCTAssertTrue(playing("Two - Second"), "Thumbs Up did not move to the next one")
+    }
+
+    /// Brings up Apple's bar and clicks one of its buttons.
+    @MainActor
+    private func pressInBar(_ name: String, _ app: XCUIApplication) {
+        let remote = XCUIRemote.shared
+        // Up brings the bar without pausing; up again goes to its buttons.
+        remote.press(.up); sleep(1)
+        if !app.cells[name].firstMatch.exists || !app.cells.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists { remote.press(.up); sleep(1) }
+        let button = app.cells[name].firstMatch            // Apple's bar is made of cells
+        if !button.exists { print("BAR", app.debugDescription) }
+        XCTAssertTrue(button.exists, "\(name) is not in Apple's bar")
+        for way in [XCUIRemote.Button.left, .right] { for _ in 0..<9 where !button.hasFocus { remote.press(way); usleep(400_000) } }
+        snap("Bar on \(name)", app)
+        XCTAssertTrue(button.hasFocus, "\(name) can't be reached with the remote")
+        remote.press(.select); sleep(1)
     }
 
     // A day on the Apple TV (line 006): the sort menu opens with the remote and turns the day round.
@@ -782,14 +918,6 @@ final class mediaworksUITests: XCTestCase {
         snapScreen("Spanish second line")
     }
 
-    /// The text a person would read on the screen.
-    private func wordsOn(_ shot: XCUIScreenshot) throws -> [String] {
-        guard let image = shot.image.cgImage else { return [] }
-        let request = VNRecognizeTextRequest()
-        try VNImageRequestHandler(cgImage: image).perform([request])
-        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-    }
-
     /// The picture changes over two seconds, so the video is playing.
     private func checkMoving(_ place: String) {
         let before = XCUIScreen.main.screenshot().pngRepresentation
@@ -875,6 +1003,14 @@ final class mediaworksUITests: XCTestCase {
         app.tabBars.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Subscriptions'")).firstMatch
     }
     #endif
+
+    /// The text a person would read on the screen.
+    private func wordsOn(_ shot: XCUIScreenshot) throws -> [String] {
+        guard let image = shot.image.cgImage else { return [] }
+        let request = VNRecognizeTextRequest()
+        try VNImageRequestHandler(cgImage: image).perform([request])
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+    }
 
     private func snap(_ name: String, _ app: XCUIApplication) {
         let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
