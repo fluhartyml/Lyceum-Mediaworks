@@ -34,7 +34,7 @@ struct FullScreenPlayer: View {
                 // E-012.1: a song keeps its own screen, over a screensaver or a visualizer.
                 // REM  The video stays inside the safe area: on the iPhone Duo Apple puts the bar's buttons at the side, and they
                 // REM  sat on the picture (simulator, 2026-12-08).
-                if player.isSong { SongScreen() } else { ApplePlayer(player: player.player) }
+                if player.isSong { SongScreen() } else { ApplePlayer(player: player) }
                 BufferingBadge().allowsHitTesting(false)
             }
             .background(.black)
@@ -75,61 +75,90 @@ struct FullScreenPlayer: View {
 
 /// Apple's player, with its own controls.
 private struct ApplePlayer: UIViewControllerRepresentable {
-    let player: AVPlayer
+    let player: PhonePlayer
 
-    func makeCoordinator() -> Turner { Turner() }
+    func makeCoordinator() -> ScreenKeeper { player.screenKeeper }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
+        // Coming back from the small window: the same player, so the picture flies back into it.
+        if let kept = player.smallWindow { return kept }
         let screen = AVPlayerViewController()
-        screen.player = player
+        screen.player = player.player
         screen.delegate = context.coordinator
+        // 024: leaving the app puts a playing video in Apple's small window by itself.
+        screen.canStartPictureInPictureAutomaticallyFromInline = true
+        screen.updatesNowPlayingInfoCenter = false          // SystemNowPlaying does it, for songs too
         return screen
     }
 
     func updateUIViewController(_ screen: AVPlayerViewController, context: Context) {}
 
-    static func dismantleUIViewController(_ screen: AVPlayerViewController, coordinator: Turner) { screen.player = nil }
+    static func dismantleUIViewController(_ screen: AVPlayerViewController, coordinator: ScreenKeeper) {
+        if coordinator.player?.smallWindow !== screen { screen.player = nil }
+    }
+}
 
-    /// Turns a wide video sideways when Apple's full screen begins, and back when it ends (iPhone only).
-    final class Turner: NSObject, AVPlayerViewControllerDelegate {
-        private var turned = false
+/// Keeps Apple's player alive while its picture is in the small window; turns a wide video sideways when Apple's full
+/// screen begins, and back when it ends (iPhone only).
+@MainActor
+final class ScreenKeeper: NSObject, AVPlayerViewControllerDelegate {
+    private(set) weak var player: PhonePlayer?
+    private var turned = false
 
-        func playerViewController(_ screen: AVPlayerViewController, willBeginFullScreenPresentationWithAnimationCoordinator coordinator: any UIViewControllerTransitionCoordinator) {
-            // REM  ONLY AN UPRIGHT, COMPACT SCREEN TURNS: an iPhone, or a closed iPhone Duo. An open Duo and an iPad are left to
-            // REM  Apple's player. His 2026-12-08: "the iphones need it the apple player way because of how the apple video player
-            // REM  is optomized for the DUO". Asked by Apple's size class, not the screen's shape: a shape rule (0.6) left out the
-            // REM  closed Duo, where a wide video stayed small and the portrait lock gave no way to turn it.
-            guard let window = screen.view.window, let scene = window.windowScene,
-                  let size = screen.player?.currentItem?.presentationSize, size.width > size.height else { return }
-            let long = max(window.bounds.width, window.bounds.height), short = min(window.bounds.width, window.bounds.height)
-            guard UIDevice.current.userInterfaceIdiom == .phone, window.traitCollection.horizontalSizeClass == .compact,
-                  window.bounds.width < window.bounds.height else { return }
-            turned = true
-            // REM  NO BLACK BARS, with Apple's own fill setting. His 2026-12-08: "i like the screen flood where it gets rid of the
-            // REM  letterboxes it makes the video experience that much better". Same limit as FillVideo.swift: no more than
-            // REM  30 % may come off. Bars baked into a video stay: Apple's player can't be told where the picture is.
-            if NoBlackBars.isOn {
-                let shapes = (size.width / size.height) / (long / short)
-                if min(shapes, 1 / shapes) >= 0.7 { screen.videoGravity = .resizeAspectFill }
-            }
-            coordinator.animate(alongsideTransition: nil) { if !$0.isCancelled { Self.turn(scene, .landscapeRight) } }
+    init(_ player: PhonePlayer) { self.player = player }
+
+    // MARK: The small window (024)
+
+    func playerViewControllerWillStartPictureInPicture(_ screen: AVPlayerViewController) { player?.smallWindow = screen }
+    func playerViewController(_ screen: AVPlayerViewController, failedToStartPictureInPictureWithError error: any Error) { player?.smallWindow = nil }
+    func playerViewControllerDidStopPictureInPicture(_ screen: AVPlayerViewController) {
+        player?.smallWindow = nil
+        // Closed with its ✕ while our screen is shut: nothing shows the picture any more.
+        if player?.fullScreen == false { screen.player = nil }
+    }
+    func playerViewController(_ screen: AVPlayerViewController, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler done: @escaping (Bool) -> Void) {
+        guard let player, !player.fullScreen else { return done(true) }
+        player.fullScreen = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { done(true) }      // after the screen has come up
+    }
+
+    // MARK: Full screen
+
+    func playerViewController(_ screen: AVPlayerViewController, willBeginFullScreenPresentationWithAnimationCoordinator coordinator: any UIViewControllerTransitionCoordinator) {
+        // REM  ONLY AN UPRIGHT, COMPACT SCREEN TURNS: an iPhone, or a closed iPhone Duo. An open Duo and an iPad are left to
+        // REM  Apple's player. His 2026-12-08: "the iphones need it the apple player way because of how the apple video player
+        // REM  is optomized for the DUO". Asked by Apple's size class, not the screen's shape: a shape rule (0.6) left out the
+        // REM  closed Duo, where a wide video stayed small and the portrait lock gave no way to turn it.
+        guard let window = screen.view.window, let scene = window.windowScene,
+              let size = screen.player?.currentItem?.presentationSize, size.width > size.height else { return }
+        let long = max(window.bounds.width, window.bounds.height), short = min(window.bounds.width, window.bounds.height)
+        guard UIDevice.current.userInterfaceIdiom == .phone, window.traitCollection.horizontalSizeClass == .compact,
+              window.bounds.width < window.bounds.height else { return }
+        turned = true
+        // REM  NO BLACK BARS, with Apple's own fill setting. His 2026-12-08: "i like the screen flood where it gets rid of the
+        // REM  letterboxes it makes the video experience that much better". Same limit as FillVideo.swift: no more than
+        // REM  30 % may come off. Bars baked into a video stay: Apple's player can't be told where the picture is.
+        if NoBlackBars.isOn {
+            let shapes = (size.width / size.height) / (long / short)
+            if min(shapes, 1 / shapes) >= 0.7 { screen.videoGravity = .resizeAspectFill }
         }
+        coordinator.animate(alongsideTransition: nil) { if !$0.isCancelled { Self.turn(scene, .landscapeRight) } }
+    }
 
-        func playerViewController(_ screen: AVPlayerViewController, willEndFullScreenPresentationWithAnimationCoordinator coordinator: any UIViewControllerTransitionCoordinator) {
-            // REM  Apple's player pauses as full screen closes; a video that was playing carries on.
-            screen.videoGravity = .resizeAspect
-            let wasPlaying = screen.player?.timeControlStatus != .paused
-            let scene = screen.view.window?.windowScene
-            coordinator.animate(alongsideTransition: nil) {
-                guard !$0.isCancelled else { return }
-                if self.turned { Self.turn(scene, .portrait); self.turned = false }
-                if wasPlaying { screen.player?.play() }
-            }
+    func playerViewController(_ screen: AVPlayerViewController, willEndFullScreenPresentationWithAnimationCoordinator coordinator: any UIViewControllerTransitionCoordinator) {
+        // REM  Apple's player pauses as full screen closes; a video that was playing carries on.
+        screen.videoGravity = .resizeAspect
+        let wasPlaying = screen.player?.timeControlStatus != .paused
+        let scene = screen.view.window?.windowScene
+        coordinator.animate(alongsideTransition: nil) {
+            guard !$0.isCancelled else { return }
+            if self.turned { Self.turn(scene, .portrait); self.turned = false }
+            if wasPlaying { screen.player?.play() }
         }
+    }
 
-        private static func turn(_ scene: UIWindowScene?, _ way: UIInterfaceOrientationMask) {
-            scene?.requestGeometryUpdate(.iOS(interfaceOrientations: way))
-        }
+    private static func turn(_ scene: UIWindowScene?, _ way: UIInterfaceOrientationMask) {
+        scene?.requestGeometryUpdate(.iOS(interfaceOrientations: way))
     }
 }
 

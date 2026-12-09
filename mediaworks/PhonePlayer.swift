@@ -10,7 +10,7 @@
 
 #if os(iOS)
 import SwiftUI
-import AVFoundation
+import AVKit
 import UniformTypeIdentifiers
 
 /// What is playing on this device, and the files Next and Previous step through.
@@ -25,6 +25,11 @@ final class PhonePlayer {
     /// The Settings sheet, opened by the gear on every module.
     var showingSettings = false
     let player = AVPlayer()
+    /// Apple's player while its picture is in the small window, so closing our screen does not end it (024, PlayerScreen.swift).
+    @ObservationIgnored var smallWindow: AVPlayerViewController?
+    @ObservationIgnored private(set) lazy var screenKeeper = ScreenKeeper(self)
+    /// The library's entry for a path, set by PhoneHome: the Lock Screen's title and picture (025).
+    @ObservationIgnored var entry: (String) -> CachedFile? = { _ in nil }
     /// E-012.1: the muted screensaver behind a song (MusicOverVideo.swift).
     let saver = ScreensaverPlayer()
     /// The same stats watch as the TV's, without a panel — its events go to the Mac's Playback Log (PlaybackLog.swift).
@@ -119,6 +124,11 @@ final class PhonePlayer {
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { _ in
             MainActor.assumeIsolated { self.advance(ended: true) }
         }
+        let file = entry(path)
+        SystemNowPlaying.shared.show(player, title: file?.info?.title ?? ((path as NSString).lastPathComponent as NSString).deletingPathExtension,
+                                     artist: file?.info?.artist ?? file?.info?.show, picture: file?.info?.thumbnail, isSong: isSong,
+                                     controls: .init(play: { [weak self] in self?.setPlaying(true) }, pause: { [weak self] in self?.setPlaying(false) },
+                                                     next: { [weak self] in self?.next() }, previous: { [weak self] in self?.previous() }))
         isPlaying = true
         isStarting = true
         Task {
@@ -131,9 +141,11 @@ final class PhonePlayer {
         }
     }
 
-    func togglePlay() {
-        if isPlaying { player.pause() } else { player.play() }
-        isPlaying.toggle()
+    func togglePlay() { setPlaying(!isPlaying) }
+
+    private func setPlaying(_ on: Bool) {
+        isPlaying = on
+        if !on { player.pause() } else if !isStarting { player.play() }      // a start under way plays by itself
     }
 
     func skip(_ seconds: Double) {
@@ -185,6 +197,7 @@ final class PhonePlayer {
         isStarting = false
         isPlaying = false
         fullScreen = false
+        SystemNowPlaying.shared.clear()
     }
 }
 
@@ -253,6 +266,7 @@ struct PhoneHome: View {
         .task { ImportRelay.shared.start() }
         .onAppear {
             player.isPlayable = { [library] in library.isPlayable($0) }
+            player.entry = { [library] in library.snapshot?.file(at: $0) }
             player.playElsewhere = { [remote] path, queue in
                 // Your own videos are only on this device, so they play here.
                 guard remote.target != nil, !MyVideos.isOwn(path) else { return false }

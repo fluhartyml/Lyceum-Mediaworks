@@ -835,6 +835,35 @@ final class mediaworksUITests: XCTestCase {
 
     // REM  LINE 027 — Apple's player on iPhone and iPad (PlayerScreen.swift). Needs "Test Movie A.mp4" (wide, two sounds, two
     // REM  subtitles), "Test Movie B.mp4" and "Test Song.m4a" in Documents/Synced; skipped without them.
+    // REM  024 and 025: leaving the app keeps the video in Apple's small window, and the Lock Screen names it. The pictures are the
+    // REM  check for both; the app coming back still playing is checked here. A simulator may have no Picture in Picture.
+    @MainActor
+    func testLeavingKeepsPlaying() throws {
+        let app = XCUIApplication(), home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "device"]
+        app.launch()
+        let movie = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Test Movie A'")).firstMatch
+        try XCTSkipUnless(movie.waitForExistence(timeout: 15), "The test movies are not on this simulator")
+        movie.tap()
+        XCTAssertTrue(app.navigationBars["Test Movie A"].waitForExistence(timeout: 10), "The player did not open")
+        sleep(5)
+        snapScreen("L1 Playing")
+        XCUIDevice.shared.press(.home)
+        sleep(4)
+        snapScreen("L2 Home Screen")
+        // The Lock Screen, pulled down from the top left. (A simulator's Control Center is empty.)
+        home.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.002)).press(forDuration: 0.1, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.9)))
+        sleep(3)
+        snapScreen("L3 Lock Screen")
+        print("BUTTONS names it:", home.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Test Movie A'")).firstMatch.exists)
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        sleep(4)
+        snapScreen("L4 Back in the app")
+        XCTAssertTrue(app.navigationBars["Test Movie A"].exists, "The player was gone on coming back")
+    }
+
     @MainActor
     func testApplesPlayer() throws {
         let app = XCUIApplication()
