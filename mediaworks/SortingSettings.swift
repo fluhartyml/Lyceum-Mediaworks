@@ -327,10 +327,51 @@ final class SortingStore {
 
 // MARK: - The view
 
+// REM  BIGGER BUTTONS — line 034, 2026-12-08: up, down and remove were 22 points on the iPhone and iPad; Apple's smallest is 44.
+// REM  The page was also at least 640 points wide, wider than an iPhone or the iPad's Settings sheet, so its sides were cut off.
+// REM  On a narrow screen each row now takes two lines. The Mac is as it was.
+private struct SortButton: View {
+    let symbol: String
+    let name: String
+    var tip: String? = nil
+    var disabled = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                #if os(iOS)
+                .frame(width: 24, height: 32)      // 44 or more with the button's own edge
+                #else
+                .frame(width: 22, height: 22)
+                #endif
+        }
+        .buttonStyle(.bordered)
+        .disabled(disabled)
+        .help(tip ?? name)
+        .accessibilityLabel(name)
+    }
+}
+
+/// Side by side, or one under the other on a narrow screen and at the accessibility text sizes.
+private struct SortStack<Content: View>: View {
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.dynamicTypeSize) private var size
+    var spacing: CGFloat = 8
+    @ViewBuilder var content: Content
+    var body: some View {
+        if width == .compact || size.isAccessibilitySize { VStack(alignment: .leading, spacing: 8) { content } } else { HStack(spacing: spacing) { content } }
+    }
+}
+
 struct SortingSettingsView: View {
     @State private var store = SortingStore()
     @State private var trunk: SortTrunk = .audio
     @State private var confirmingRestore = false
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.dynamicTypeSize) private var size
+    /// The same rule as SortStack: the tag's name goes above its buttons.
+    private var narrow: Bool { width == .compact || size.isAccessibilitySize }
 
     var body: some View {
         ScrollView {
@@ -341,6 +382,7 @@ struct SortingSettingsView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .frame(maxWidth: 360)
+                .padding(.trailing, narrow ? 44 : 0)      // room for the (i)
                 .frame(maxWidth: .infinity)
                 .overlay(alignment: .trailing) {
                     InfoButton("Audio and Video each have their own sorting. Tick the tags to sort by and put them in order with ▲ ▼ — they order the files inside each folder, and playlists. The folder tree below is only a suggestion until Use This Folder Tree; no folders are made before that.")
@@ -381,7 +423,9 @@ struct SortingSettingsView: View {
             .font(.lyceumBody)
             .padding(20)
         }
+        #if os(macOS)
         .frame(minWidth: 640, minHeight: 520)
+        #endif
     }
 
     private var tagList: some View {
@@ -394,31 +438,38 @@ struct SortingSettingsView: View {
         }
         return VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.element.tag) { i, row in
-                HStack(spacing: 10) {
-                    arrowButton("chevron.up", "Move \(row.tag) up", disabled: i == 0) {
-                        store.moveRow(trunk, from: i, by: -1)
-                    }
-                    arrowButton("chevron.down", "Move \(row.tag) down", disabled: i == rows.count - 1) {
-                        store.moveRow(trunk, from: i, by: 1)
-                    }
-                    Button { store.toggleRow(trunk, i) } label: {
-                        Image(systemName: row.on ? "checkmark.square.fill" : "square")
-                            .font(.system(size: 22))
-                            .foregroundStyle(row.on ? Color.accentColor : .secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .help(row.on ? "Stop sorting by \(row.tag)" : "Sort by \(row.tag)")
-                    .accessibilityLabel(row.on ? "Sorting by \(row.tag). Turn off." : "Not sorting by \(row.tag). Turn on.")
+                SortStack(spacing: 10) {
+                    if narrow { tagName(row.tag) }
+                    HStack(spacing: 10) {
+                        SortButton(symbol: "chevron.up", name: "Move \(row.tag) up", disabled: i == 0) {
+                            store.moveRow(trunk, from: i, by: -1)
+                        }
+                        SortButton(symbol: "chevron.down", name: "Move \(row.tag) down", disabled: i == rows.count - 1) {
+                            store.moveRow(trunk, from: i, by: 1)
+                        }
+                        Button { store.toggleRow(trunk, i) } label: {
+                            Image(systemName: row.on ? "checkmark.square.fill" : "square")
+                                .font(.system(size: 22))
+                                .foregroundStyle(row.on ? Color.accentColor : .secondary)
+                                #if os(iOS)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                                #endif
+                        }
+                        .buttonStyle(.plain)
+                        .help(row.on ? "Stop sorting by \(row.tag)" : "Sort by \(row.tag)")
+                        .accessibilityLabel(row.on ? "Sorting by \(row.tag). Turn off." : "Not sorting by \(row.tag). Turn on.")
 
-                    Text(numbers[i].map { "Sort \($0)" } ?? "")
-                        .frame(width: 70, alignment: .leading)
-                        .foregroundStyle(Color.accentColor)
-                    Text(SortCatalog.tag(trunk, row.tag)?.number ?? "")
-                        .foregroundStyle(.secondary)
-                        .frame(width: 44, alignment: .trailing)
-                    tagName(row.tag)
-                    Spacer(minLength: 0)
+                        Text(numbers[i].map { "Sort \($0)" } ?? "")
+                            .frame(minWidth: 70, alignment: .leading)
+                            .foregroundStyle(Color.accentColor)
+                        Text(SortCatalog.tag(trunk, row.tag)?.number ?? "")
+                            .foregroundStyle(.secondary)
+                            .frame(minWidth: 44, alignment: .trailing)
+                    }
+                    if !narrow { tagName(row.tag) }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 5)
                 .padding(.horizontal, 6)
                 .background(row.on ? Color.accentColor.opacity(0.08) : .clear)
@@ -431,7 +482,7 @@ struct SortingSettingsView: View {
     @ViewBuilder
     private func tagName(_ id: String) -> some View {
         let tag = SortCatalog.tag(trunk, id)
-        HStack(spacing: 6) {
+        SortStack(spacing: 6) {
             Text(id)
             if !SortCatalog.readable.contains(id) {
                 Text("— not read yet").foregroundStyle(.secondary)
@@ -444,14 +495,6 @@ struct SortingSettingsView: View {
             }
         }
     }
-
-    private func arrowButton(_ symbol: String, _ help: String, disabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: symbol).frame(width: 22, height: 22) }
-            .buttonStyle(.bordered)
-            .disabled(disabled)
-            .help(help)
-            .accessibilityLabel(help)
-    }
 }
 
 // MARK: - The folder tree diagram (011, 014, 015, 022, 023)
@@ -459,7 +502,8 @@ struct SortingSettingsView: View {
 private struct FolderTreeView: View {
     let store: SortingStore
     let trunk: SortTrunk
-    private let step: CGFloat = 28
+    @Environment(\.horizontalSizeClass) private var width
+    private var step: CGFloat { width == .compact ? 12 : 28 }
 
     var body: some View {
         let t = store.settings[trunk]
@@ -521,22 +565,21 @@ private struct FolderTreeView: View {
     private func levelControls(tag: String, isFirst: Bool, isLast: Bool, choices: [String],
                                set: @escaping (String) -> Void, move: @escaping (Int) -> Void,
                                drop: @escaping () -> Void) -> some View {
-        HStack(spacing: 8) {
-            Button { move(-1) } label: { Image(systemName: "chevron.up").frame(width: 22, height: 22) }
-                .buttonStyle(.bordered).disabled(isFirst)
-                .help("Move this folder level up").accessibilityLabel("Move \(tag) folder level up")
-            Button { move(1) } label: { Image(systemName: "chevron.down").frame(width: 22, height: 22) }
-                .buttonStyle(.bordered).disabled(isLast)
-                .help("Move this folder level down").accessibilityLabel("Move \(tag) folder level down")
-            Picker("Folder level", selection: Binding(get: { tag }, set: set)) {
-                ForEach(choices, id: \.self) { Text($0).tag($0) }
+        let picker = Picker("Folder level", selection: Binding(get: { tag }, set: set)) {
+            ForEach(choices, id: \.self) { Text($0).tag($0) }
+        }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .fixedSize()
+        let up = SortButton(symbol: "chevron.up", name: "Move \(tag) folder level up", tip: "Move this folder level up", disabled: isFirst) { move(-1) }
+        let down = SortButton(symbol: "chevron.down", name: "Move \(tag) folder level down", tip: "Move this folder level down", disabled: isLast) { move(1) }
+        let remove = SortButton(symbol: "xmark", name: "Remove the \(tag) folder level", tip: "Remove this folder level", action: drop)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { up; down; picker; remove }
+            VStack(alignment: .leading, spacing: 4) {
+                picker
+                HStack(spacing: 8) { up; down; remove }
             }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .fixedSize()
-            Button(action: drop) { Image(systemName: "xmark").frame(width: 22, height: 22) }
-                .buttonStyle(.bordered)
-                .help("Remove this folder level").accessibilityLabel("Remove the \(tag) folder level")
         }
     }
 
@@ -562,7 +605,7 @@ private struct FolderTreeView: View {
     // REM  026b — a suggestion until the user chooses it. Nothing below Lyceum / Audio / Video is made before that (026a).
     @ViewBuilder
     private func chosenStatus(_ chosen: Bool) -> some View {
-        HStack(spacing: 12) {
+        SortStack(spacing: 12) {
             if chosen {
                 Label("You chose this folder tree.", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)

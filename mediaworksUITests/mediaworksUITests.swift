@@ -612,6 +612,59 @@ final class mediaworksUITests: XCTestCase {
     }
     #endif
 
+    // REM  SORTING'S BUTTONS (line 034): each at least 44 points and inside the screen, and one of each kind works.
+    #if os(iOS)
+    @MainActor
+    func testSortingButtonsAreBigEnough() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "mac"]
+        func openSorting() {
+            app.launch()
+            let gear = app.buttons["Settings"].firstMatch
+            XCTAssertTrue(gear.waitForExistence(timeout: 30), "No Settings")
+            sleep(2); gear.tap(); sleep(2)
+            let sorting = app.buttons["Sorting"].firstMatch
+            for _ in 0..<8 where !(sorting.exists && sorting.isHittable) { app.swipeUp(); sleep(1) }
+            sorting.tap(); sleep(2)
+        }
+        openSorting()
+        snap("F1 Audio", app)
+        let screen = app.windows.firstMatch.frame
+        func check(_ words: String) {
+            let found = app.buttons.matching(NSPredicate(format: words)).allElementsBoundByIndex
+            XCTAssertFalse(found.isEmpty, "None: \(words)")
+            for b in found {
+                let f = b.frame
+                XCTAssertTrue(f.width > 43.9 && f.height > 43.9, "\(b.label) is \(f.width) by \(f.height)")
+                XCTAssertTrue(f.minX >= 0 && f.maxX <= screen.maxX, "\(b.label) runs off the screen")
+            }
+        }
+        check("label BEGINSWITH 'Move ' AND (label ENDSWITH ' up' OR label ENDSWITH ' down')")
+        check("label CONTAINS 'orting by '")
+        check("label BEGINSWITH 'Remove the '")
+        let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Move ' AND label ENDSWITH ' down'")).firstMatch, moved = first.label
+        first.tap(); sleep(1)
+        XCTAssertNotEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Move ' AND label ENDSWITH ' down'")).firstMatch.label, moved, "Down did not move the row")
+        let remove = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove the '")).firstMatch
+        for _ in 0..<12 where !remove.isHittable { app.swipeUp(); sleep(1) }
+        snap("F2 Tree", app)
+        let before = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove the '")).count
+        remove.tap(); sleep(1)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove the '")).count, before - 1, "Remove did nothing")
+        // A fresh start: swiping back up to the top closes Settings.
+        app.terminate()
+        openSorting()
+        app.buttons["Video"].firstMatch.tap(); sleep(1)
+        snap("F3 Video", app)
+        check("label BEGINSWITH 'Move ' AND (label ENDSWITH ' up' OR label ENDSWITH ' down')")
+        for _ in 0..<14 where !app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove the '")).firstMatch.isHittable { app.swipeUp(); sleep(1) }
+        snap("F4 Video tree", app)
+        check("label BEGINSWITH 'Remove the '")
+        app.swipeUp(); sleep(1)
+        snap("F5 Video tree lower", app)
+    }
+    #endif
+
     // REM  TEXT SIZE (line 023): every tab, top to bottom, at the standard text size and at a very large one. The pictures are the check.
     #if os(iOS)
     @MainActor
