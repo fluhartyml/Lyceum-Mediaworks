@@ -199,22 +199,15 @@ struct NetworkWeb: View {
 
     @ViewBuilder
     private func web(size: CGSize, phase: Double) -> some View {
-        let center = CGPoint(x: size.width / 2, y: size.height * 0.55)
         let ups = servers
         let around = devices
-        let upPoints = ups.indices.map { i in
-            CGPoint(x: size.width * CGFloat(i + 1) / CGFloat(ups.count + 1), y: 42)
-        }
-        // Devices on an oval around this Mac (screen y points down). Up to 8: the sides and underneath, from just above
-        // the right, round the bottom, to just above the left — the top is where the servers sit. More: the whole ring.
-        let rx = size.width * 0.40, ry = size.height * 0.36
-        let devPoints = around.indices.map { i -> CGPoint in
-            let n = Double(around.count)
-            let a: Double = around.count > 8
-                ? 2 * Double.pi * (Double(i) + 0.5) / n
-                : (-0.15 * Double.pi) + (1.3 * Double.pi) * (n == 1 ? 0.5 : Double(i) / (n - 1))
-            return CGPoint(x: center.x + rx * CGFloat(cos(a)), y: center.y + ry * CGFloat(sin(a)))
-        }
+        let me = Node(id: "me", name: partner.me, symbol: partner.me.localizedCaseInsensitiveContains("macbook") ? "laptopcomputer" : "macmini",
+                      health: .idle, mbps: nil, isServer: true)
+        // Where everything goes, whole names and all (WebLayout, line 041).
+        let layout = WebLayout(size: size, me: WebLayout.box(me.name, symbol: 56, bold: true),
+                               servers: ups.map { WebLayout.box($0.name, symbol: 34, detail: $0.detail) },
+                               devices: around.map { WebLayout.box($0.name, symbol: 40, detail: $0.detail) })
+        let center = layout.center, upPoints = layout.servers, devPoints = layout.devices
         ZStack {
             // Lines first, under the glyphs.
             ForEach(Array(ups.enumerated()), id: \.element.id) { i, s in
@@ -235,8 +228,7 @@ struct NetworkWeb: View {
                         .accessibilityHidden(true)
                 }
             }
-            glyph(Node(id: "me", name: partner.me, symbol: partner.me.localizedCaseInsensitiveContains("macbook") ? "laptopcomputer" : "macmini",
-                       health: .idle, mbps: nil, isServer: true), size: 56, bold: true)
+            glyph(me, size: 56, bold: true)
                 .position(center)
             ForEach(Array(ups.enumerated()), id: \.element.id) { i, s in
                 glyph(s, size: 34).position(upPoints[i])
@@ -255,9 +247,12 @@ struct NetworkWeb: View {
             }
             if around.isEmpty {
                 Text(emptyLine).font(.lyceumBody).foregroundStyle(.secondary)
-                    .position(x: center.x, y: min(size.height - 14, center.y + 70))
+                    .position(x: center.x, y: min(layout.sheet.height - 14, center.y + WebLayout.box(me.name, symbol: 56, bold: true).height / 2 + 18))
             }
         }
+        .frame(width: layout.sheet.width, height: layout.sheet.height)
+        .scaleEffect(layout.scale)
+        .frame(width: size.width, height: size.height)
     }
 
     private var emptyLine: String {
@@ -276,8 +271,9 @@ struct NetworkWeb: View {
             Text(n.name)
                 .font(.system(size: 18, weight: bold ? .bold : .regular))
                 .foregroundStyle(n.health == .notSeen ? .secondary : .primary)
-                .lineLimit(1)
-                .frame(maxWidth: 170)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: WebLayout.widestName)
+                .fixedSize(horizontal: false, vertical: true)
             ForEach(n.detail, id: \.self) { line in
                 Text(line).font(.system(size: 18)).monospacedDigit().foregroundStyle(.secondary)
                     .lineLimit(1).fixedSize()

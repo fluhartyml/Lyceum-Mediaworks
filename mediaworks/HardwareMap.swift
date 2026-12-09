@@ -133,7 +133,9 @@ struct HardwareMap: View {
     private func item(_ p: Part) -> some View {
         let label = VStack(spacing: 2) {
             glyph(p)
-            Text(p.name).font(.system(size: 18, weight: .semibold)).lineLimit(1)
+            // A long name wraps (line 041), so one drive's name does not shrink the whole map.
+            Text(p.name).font(.system(size: 18, weight: .semibold)).multilineTextAlignment(.center)
+                .frame(width: WebLayout.words(p.name, bold: true).width)
             ForEach(p.lines, id: \.self) { Text($0).font(.system(size: 18)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1) }
         }
         .padding(4).background(RoundedRectangle(cornerRadius: 8).fill(.background))

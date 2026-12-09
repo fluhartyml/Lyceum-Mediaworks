@@ -155,9 +155,9 @@ struct NetworkView: View {
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Image(systemName: "appletv.fill").font(.system(size: 22)).foregroundStyle(color)
-                Text(tv.name).font(.lyceumHeadline).lineLimit(1).foregroundStyle(status == .notSeen ? .secondary : .primary)
+                Text(tv.name).font(.lyceumHeadline).foregroundStyle(status == .notSeen ? .secondary : .primary)
             }
-            Text(tvLine(tv)).foregroundStyle(color).lineLimit(2)
+            Text(tvLine(tv)).foregroundStyle(color)
         }
         .padding(12)
         .frame(minWidth: 220, alignment: .leading)
@@ -285,7 +285,7 @@ struct NetworkView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Image(systemName: Self.symbol(for: c.name)).font(.system(size: 22))
-                Text(c.name).font(.lyceumHeadline).lineLimit(2)
+                Text(c.name).font(.lyceumHeadline)
             }
             Text(streaming(c) ? "Streaming now" : "\(c.lastWhat) · \(c.lastSeen.formatted(date: .omitted, time: .shortened))")
                 .foregroundStyle(streaming(c) ? Color.accentColor : .secondary)
