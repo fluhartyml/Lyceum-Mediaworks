@@ -379,7 +379,7 @@ final class LibraryCatalog {
     // REM  the marks (Marks.json), puts them in the cache, and every device sees them on its next look. Nothing is deleted.
     private func apply(_ request: CacheRequest) {
         guard let path = request.path, !path.isEmpty,
-              ![.get, .file, .setTags, .trash, .getOwn, .takeIn, .renameFolder, .playlistFromFolder, .sendCheck, .sendIn, .sendReplace, .marksPatch, .importRegister, .importList, .importHold, .renameFile, .newFolder, .moveItem, .refreshSubscriptions, .addPodcast, .removePodcast, .setOrder].contains(request.op) else { return }
+              ![.get, .file, .setTags, .trash, .getOwn, .takeIn, .renameFolder, .playlistFromFolder, .sendCheck, .sendIn, .sendReplace, .marksPatch, .importRegister, .importList, .importHold, .renameFile, .newFolder, .moveItem, .refreshSubscriptions, .addPodcast, .removePodcast, .setOrder, .restartServer].contains(request.op) else { return }
         if request.op == .renamePlaylist {
             // REM  A bad or taken name is refused before anything is recorded.
             guard let newName = request.newName?.trimmingCharacters(in: .whitespaces), Self.validName(newName),
@@ -421,7 +421,7 @@ final class LibraryCatalog {
             saveChanges()
         }
         switch request.op {
-        case .get, .file, .setTags, .trash, .getOwn, .takeIn, .renameFolder, .playlistFromFolder, .sendCheck, .sendIn, .sendReplace, .marksPatch, .importRegister, .importList, .importHold, .renameFile, .newFolder, .moveItem, .setPairing, .refreshSubscriptions, .addPodcast, .removePodcast, .setOrder: return
+        case .get, .file, .setTags, .trash, .getOwn, .takeIn, .renameFolder, .playlistFromFolder, .sendCheck, .sendIn, .sendReplace, .marksPatch, .importRegister, .importList, .importHold, .renameFile, .newFolder, .moveItem, .setPairing, .refreshSubscriptions, .addPodcast, .removePodcast, .setOrder, .restartServer: return
         case .check: unchecked.remove(path)
         case .uncheck: unchecked.insert(path)
         case .thumbsUp:
@@ -1223,6 +1223,11 @@ final class LibraryCatalog {
                 connection.send(content: Framing.frame(payload), completion: .contentProcessed { _ in connection.cancel() })
                 return
             }
+            if request.op == .restartServer {
+                let reply = MorningRestart.restart(askedBy: request.device ?? "a device")
+                connection.send(content: Framing.frame((try? JSONEncoder().encode(reply)) ?? Data()), completion: .contentProcessed { _ in connection.cancel() })
+                return
+            }
             if request.op == .refreshSubscriptions {
                 Task { @MainActor in
                     _ = await refreshSubscriptions(device: request.device)
@@ -1325,7 +1330,7 @@ final class LibraryCatalog {
         }
         // REM  NOT A VIDEO — /log, /now and /status arrive on the streaming path and were counted as a video playing while
         // REM  open, which also made the 5 AM check see "a video is playing" (found 2026-11-09 via /status). Uncounted here.
-        if !dlna, parts.count >= 2, ["/log?", "/now?", "/status"].contains(where: { parts[1].hasPrefix($0) }) { uncount(connection) }
+        if !dlna, parts.count >= 2, ["/log?", "/now?", "/status", "/restart"].contains(where: { parts[1].hasPrefix($0) }) { uncount(connection) }
         // REM  /log — A DEVICE'S PLAYBACK EVENT for the Playback Log (PlaybackLog.swift, his "yes build the playback log on
         // REM  lab b", 2026-11-09). Kept on this Mac; answered with no body.
         if parts.count >= 2, parts[1].hasPrefix("/log?") {
@@ -1345,6 +1350,17 @@ final class LibraryCatalog {
             let query = parts[1].split(separator: "?", maxSplits: 1).dropFirst().first.map(String.init)
             let body = StatusReport.json(query: query)
             let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+            connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
+            return
+        }
+        // REM  /restart — THE TERMINAL HALF OF RESTART SERVER (line 044, Scripts/restart-server.sh). Only from this Mac itself,
+        // REM  and only with its own header, which a web page can't send here.
+        if parts.count >= 2, parts[1] == "/restart" {
+            var here = false
+            if case .hostPort(let host, _) = connection.endpoint { here = ["127.0.0.1", "::1"].contains("\(host)".components(separatedBy: "%").first ?? "") }
+            guard here, lines.contains(where: { $0.lowercased() == "mediaworks: restart" }) else { fail("403 Forbidden"); return }
+            let body = Data((MorningRestart.restart(askedBy: "Terminal").sentence).utf8)
+            let head = "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
             connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
             return
         }

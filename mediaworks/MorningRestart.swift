@@ -66,6 +66,7 @@ enum MorningRestart {
     /// Call once at launch: holds a freshly reopened copy until the old one has quit, then watches the clock.
     static func start() {
         waitForPreviousCopy()
+        noteResult()
         Task { @MainActor in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
@@ -121,27 +122,96 @@ enum MorningRestart {
             }
             UserDefaults.standard.set("restarted — " + problems.joined(separator: "; "), forKey: lastOutcomeKey)
             UserDefaults.standard.set(now, forKey: lastRestartKey)
-            if outdated != nil { quitForUpdate() } else { relaunch() }
+            UserDefaults.standard.removeObject(forKey: askedByKey)
+            UserDefaults.standard.removeObject(forKey: resultKey)
+            if outdated != nil { quitForUpdate(wait: updateWait) } else { relaunch() }
         }
     }
 
+    // MARK: Restart Server (line 044)
+
+    private static let askedByKey = "restartAskedBy"
+    private static let fromBuildKey = "restartFromBuild"
+    private static let expectedKey = "restartExpectedUpdate"
+    private static let resultKey = "restartResult"
+    private static let missedKey = "restartUpdateMissed"
+    private static var restarting: RestartReply?
+
+    /// Who asked for the last restart (nil = the 5 AM check), and how it came out.
+    static var askedBy: String? { UserDefaults.standard.string(forKey: askedByKey) }
+    static var lastResult: String? { UserDefaults.standard.string(forKey: resultKey) }
+    /// A newer build was out, and the last restart came back without it.
+    static var updateMissed: Bool { UserDefaults.standard.bool(forKey: missedKey) && behind != nil }
+
+    /// A device, this Mac's Settings or Terminal asked. It restarts whatever is going on: the button said so.
+    static func restart(askedBy who: String) -> RestartReply {
+        if let restarting { return restarting }      // pressed twice
+        let wait = behind == nil ? shortWait : updateWait
+        let reply = RestartReply(mac: LibraryPartner.shared.me, minutes: wait / 60)
+        restarting = reply
+        UserDefaults.standard.set(who, forKey: askedByKey)
+        UserDefaults.standard.set(Date.now, forKey: lastRestartKey)
+        quitForUpdate(wait: wait)
+        return reply
+    }
+
+    /// In the reopened copy: did the update arrive?
+    private static func noteResult() {
+        let store = UserDefaults.standard
+        guard let from = store.string(forKey: fromBuildKey) else { return }
+        let (text, missed) = result(from: from, now: installedBuild, expected: store.bool(forKey: expectedKey))
+        store.removeObject(forKey: fromBuildKey)
+        store.set(text, forKey: resultKey)
+        store.set(missed, forKey: missedKey)
+    }
+
+    static func result(from: String, now: String, expected: Bool) -> (text: String, missed: Bool) {
+        if from != now { return ("updated from build \(from) to \(now)", false) }
+        return expected ? ("the update didn’t arrive, still on build \(now)", true) : ("still on build \(now)", false)
+    }
+
+    private static var installedBuild: String { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? BuildStamp.number }
+
     // REM  QUIT FOR THE UPDATE — the ordinary restart opens the new copy BEFORE the old one quits, so Mediaworks is never
     // REM  closed and TestFlight never gets its gap. Here: TestFlight is opened (in the background) so it looks for the
-    // REM  update, a small timer outside the app is started that reopens Mediaworks in `updateWait` seconds — whether or
-    // REM  not TestFlight installed anything — and only once that timer is running does Mediaworks quit.
-    // REM  FAIL-SAFE: if the timer can't start, it does the ordinary restart instead. Never quit into nothing.
+    // REM  update, a small helper outside the app is started, and only once that is running does Mediaworks quit.
+    // REM  THE HELPER LOOKS INSTEAD OF COUNTING (line 044; his 2026-12-07: "it would depend on thest flights update went
+    // REM  through and downloaded or not"): every 5 seconds it reads the installed copy's build number. A new number =
+    // REM  open it, 10 seconds later. No new number when the time is up = open the old one, so the library comes back.
+    // REM  FAIL-SAFE: if the helper can't start, it does the ordinary restart instead. Never quit into nothing.
     static let updateWait = 300
+    /// No newer build is known of: long enough for TestFlight to look, short enough for a server that only needs a restart.
+    static let shortWait = 60
 
-    private static func quitForUpdate() {
+    /// $1 the app, $2 its build now, $3 seconds to wait, $4 its bundle ID, $5 the process that is quitting.
+    static let helper = """
+        left=$3
+        while [ "$left" -gt 0 ]; do
+          sleep 5; left=$((left - 5))
+          now=$(/usr/bin/plutil -extract CFBundleVersion raw -o - "$1/Contents/Info.plist" 2>/dev/null) || continue
+          if [ -n "$now" ] && [ "$now" != "$2" ]; then sleep 10; break; fi
+        done
+        tries=0
+        while kill -0 "$5" 2>/dev/null && [ "$tries" -lt 30 ]; do sleep 1; tries=$((tries + 1)); done
+        for try in 1 2 3 4 5 6; do
+          /usr/bin/open -g "$1" && exit 0
+          /usr/bin/open -g -b "$4" && exit 0
+          sleep 10
+        done
+        """
+
+    private static func quitForUpdate(wait: Int) {
         if let testFlight = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.TestFlight") {
             let quiet = NSWorkspace.OpenConfiguration()
             quiet.activates = false
             NSWorkspace.shared.openApplication(at: testFlight, configuration: quiet) { _, _ in }
         }
+        UserDefaults.standard.set(installedBuild, forKey: fromBuildKey)
+        UserDefaults.standard.set(behind != nil, forKey: expectedKey)
         let timer = Process()
         timer.executableURL = URL(fileURLWithPath: "/bin/sh")
-        let bundle = Bundle.main.bundleIdentifier ?? "com.lyceum.mediaworks"
-        timer.arguments = ["-c", "sleep \(updateWait); /usr/bin/open -g -b \(bundle)"]
+        timer.arguments = ["-c", helper, "sh", Bundle.main.bundlePath, installedBuild, String(wait),
+                           Bundle.main.bundleIdentifier ?? "com.lyceum.mediaworks", String(ProcessInfo.processInfo.processIdentifier)]
         do {
             try timer.run()
         } catch {
@@ -149,6 +219,7 @@ enum MorningRestart {
             relaunch()
             return
         }
+        // Two seconds: the answer to the device that asked goes out first.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             guard timer.isRunning else { relaunch(); return }
             NSApp.terminate(nil)
@@ -196,7 +267,7 @@ enum MorningRestart {
         NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { app, error in
             DispatchQueue.main.async {
                 // REM  If the new copy did not start, this one keeps running — never quit into nothing.
-                guard app != nil, error == nil else { return }
+                guard app != nil, error == nil else { restarting = nil; return }
                 NSApp.terminate(nil)
             }
         }

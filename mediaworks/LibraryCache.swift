@@ -186,8 +186,9 @@ nonisolated struct CacheRequest: Codable, Sendable, Hashable {
     /// `refreshSubscriptions` — leave a request for the tool that fills the subscriptions folder (Subscriptions.swift).
     /// `addPodcast` / `removePodcast` (picture = a JSON PodcastShow) — the shows Subscriptions follows (Podcasts.swift).
     /// `setOrder` (path = the folder, picture = a JSON FolderOrder) — his own order for a folder (FolderOrder.swift).
+    /// `restartServer` — closes and reopens Mediaworks on this Mac; answered with a RestartReply (RestartServer.swift).
     /// `marksPatch` (picture = a JSON MarksPatch) — a follower's change to the master's checkmarks and playlists (MasterMarks).
-    enum Op: String, Codable, Sendable { case get, check, uncheck, thumbsUp, thumbsDown, file, setTags, trash, unthumb, renamePlaylist, checkAll, addToPlaylist, removeFromPlaylist, getOwn, takeIn, renameFolder, playlistFromFolder, deletePlaylist, uncheckAll, checkFolder, uncheckFolder, sendCheck, sendIn, sendReplace, marksPatch, importRegister, importList, importHold, renameFile, newFolder, moveItem, setPairing, refreshSubscriptions, addPodcast, removePodcast, setOrder }
+    enum Op: String, Codable, Sendable { case get, check, uncheck, thumbsUp, thumbsDown, file, setTags, trash, unthumb, renamePlaylist, checkAll, addToPlaylist, removeFromPlaylist, getOwn, takeIn, renameFolder, playlistFromFolder, deletePlaylist, uncheckAll, checkFolder, uncheckFolder, sendCheck, sendIn, sendReplace, marksPatch, importRegister, importList, importHold, renameFile, newFolder, moveItem, setPairing, refreshSubscriptions, addPodcast, removePodcast, setOrder, restartServer }
     var op: Op
     /// The file, relative to the library root ("Music Videos/Rock/1990s/Queensryche - Silent Lucidity.mp4").
     var path: String?
@@ -277,6 +278,8 @@ nonisolated enum LibraryCache {
     static let folderOrderBuild = 327
     /// A server says why a delete or move failed from build 341 on (line 031, LibrarySnapshot.refusals).
     static let refusalsBuild = 341
+    /// The first build whose Mac restarts when a device asks (line 044).
+    static let restartBuild = 347
     /// The Bonjour service the Mac announces on the home network.
     static let serviceType = "_lyceum._tcp"
 

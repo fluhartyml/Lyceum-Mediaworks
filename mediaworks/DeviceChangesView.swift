@@ -102,6 +102,7 @@ struct DeviceChangesView: View {
         case .addPodcast: "Added a podcast"
         case .removePodcast: "Removed a podcast"
         case .setOrder: "Changed a folder's order"
+        case .restartServer: "Asked for a restart"
         case .playlistFromFolder: "Made a playlist from a folder"
         }
     }

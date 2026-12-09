@@ -457,6 +457,68 @@ final class mediaworksUITests: XCTestCase {
     }
     #endif
 
+    // REM  RESTART SERVER (line 044): one press asks the Mac and says what happens; a Mac that does not answer is said so.
+    #if os(iOS)
+    @MainActor
+    func testRestartServer() throws {
+        guard ProcessInfo.processInfo.environment["TEST_MAC"] != nil else { throw XCTSkip("Needs the Test Mac") }
+        let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "mac"]
+        app.launch()
+        let gear = app.buttons["settingsGear"].firstMatch
+        XCTAssertTrue(gear.waitForExistence(timeout: 30), "No Settings gear")
+        sleep(5)
+        gear.tap()
+        let button = app.buttons["restartServer"].firstMatch
+        for _ in 0..<12 where !(button.exists && button.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(button.exists && button.isHittable, "No Restart Server in Settings")
+        app.swipeUp(velocity: 200)
+        snap("F1 Before", app)
+        XCTAssertTrue(button.isEnabled, "Restart Server is off")
+        button.tap()
+        let result = app.staticTexts["restartResult"].firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 10))
+        expectation(for: NSPredicate(format: "label CONTAINS 'is restarting'"), evaluatedWith: result)
+        waitForExpectations(timeout: 15)
+        XCTAssertFalse(app.alerts.firstMatch.exists, "It asked: a press is the yes")
+        snap("F2 Restarting", app)
+        button.tap()
+        expectation(for: NSPredicate(format: "label CONTAINS 'can’t be reached'"), evaluatedWith: result)
+        waitForExpectations(timeout: 40)
+        snap("F3 Not reached", app)
+    }
+    #endif
+
+    #if os(tvOS)
+    @MainActor
+    func testTVRestartServer() throws {
+        guard ProcessInfo.processInfo.environment["TEST_MAC"] != nil else { throw XCTSkip("Needs the Test Mac") }
+        let app = XCUIApplication(), remote = XCUIRemote.shared
+        app.launchArguments += ["-iconBadgeAsked", "YES"]
+        app.launch()
+        let tabs = app.tabBars.firstMatch
+        XCTAssertTrue(tabs.waitForExistence(timeout: 30), "No tab bar")
+        sleep(5)
+        for _ in 0..<6 where !tabs.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists { remote.press(.up) }
+        for _ in 0..<3 { remote.press(.right); sleep(2) }      // Subscriptions, Apple Music, Settings
+        snap("F0 Settings", app)
+        let button = app.buttons["restartServer"].firstMatch
+        // On the TV the row has the focus, not the button in it.
+        let row = app.cells.containing(NSPredicate(format: "identifier == 'restartServer'")).firstMatch
+        func reached() -> Bool { (button.exists && button.hasFocus) || (row.exists && row.hasFocus) }
+        for _ in 0..<60 where !reached() { remote.press(.down); usleep(600_000) }
+        XCTAssertTrue(reached(), "Restart Server can't be reached with the remote")
+        snap("F1 Before", app)
+        remote.press(.select)
+        let result = app.staticTexts["restartResult"].firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 10))
+        expectation(for: NSPredicate(format: "label CONTAINS 'is restarting'"), evaluatedWith: result)
+        waitForExpectations(timeout: 15)
+        sleep(1)
+        snap("F2 Restarting", app)
+    }
+    #endif
+
     // REM  A DELETE OR MOVE THAT FAILS (line 031), against a Test Mac that refuses "First", never answers about "Second", takes the
     // REM  move of "First" and fails it afterwards, and deletes "Third". The first two come back with Apple's alert; Third just goes.
     #if os(iOS)

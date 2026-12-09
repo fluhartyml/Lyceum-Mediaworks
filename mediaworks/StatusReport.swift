@@ -89,6 +89,12 @@ enum StatusReport {
                 "lastRestartAt": when(MorningRestart.lastRestartAt),
                 "busyWith": MorningRestart.busyWith ?? NSNull(),
             ],
+            "restart": [
+                "lastAt": when(MorningRestart.lastRestartAt),
+                "askedBy": MorningRestart.askedBy ?? NSNull(),
+                "result": MorningRestart.lastResult ?? NSNull(),
+                "updateMissed": MorningRestart.updateMissed,
+            ],
             "playbackLog": [
                 "kept": PlaybackLog.shared.lines.count,
                 "shown": lines.count,

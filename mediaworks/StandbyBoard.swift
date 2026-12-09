@@ -294,18 +294,21 @@ struct StandbyBoard: View {
     // REM  The 5 AM restart only runs where this Mac serves the library and the Settings switch is on (MorningRestart).
     private var restartLine: some View {
         let text: String
-        if !partner.thisMacServes {
+        // Line 044: a restart someone asked for, when it is the latest news; and after any restart, whether the update came.
+        if let who = MorningRestart.askedBy, let last = MorningRestart.lastRestartAt, last > MorningRestart.lastCheckAt ?? .distantPast {
+            text = "Restarted \(Self.when(last)), asked by \(who): \(MorningRestart.lastResult ?? "done")"
+        } else if !partner.thisMacServes {
             text = "5 AM restart: off — this Mac does not serve the library"
         } else if !MorningRestart.isOn {
             text = "5 AM restart: off in Settings"
         } else if let last = MorningRestart.lastCheckAt {
-            text = "5 AM check \(Self.when(last)): \(MorningRestart.lastOutcome ?? "done")"
+            text = "5 AM check \(Self.when(last)): \(MorningRestart.lastOutcome ?? "done")" + (MorningRestart.lastResult.map { "; " + $0 } ?? "")
         } else if let last = MorningRestart.lastRestartAt {
             text = "5 AM restart: on · last restart \(Self.when(last))"
         } else {
             text = "5 AM check: on · not run yet"
         }
-        return Text(text).font(.lyceumBody).foregroundStyle(.secondary)
+        return Text(text).font(.lyceumBody).foregroundStyle(MorningRestart.updateMissed ? Color.orange : .secondary)
     }
 
     // MARK: Throughput (E-007)

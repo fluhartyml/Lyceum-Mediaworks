@@ -61,7 +61,7 @@ struct TVHome: View {
                     ForEach(modules.shown) { module in
                         Tab(tabTitle(module), systemImage: module.symbol, value: module.rawValue) { page(module) }
                     }
-                    Tab("Settings", systemImage: "gearshape", value: Self.settingsTab) { TVSettingsSheet() }
+                    Tab("Settings", systemImage: "gearshape", value: Self.settingsTab) { TVSettingsSheet().environment(library) }
                 }
                 // Apple's lists on the TV put the icon right against the name; this opens a clear gap.
                 .labelIconToTitleSpacing(20)
@@ -71,7 +71,7 @@ struct TVHome: View {
             }
         }
         .sheet(isPresented: Binding(get: { sheets.settings }, set: { sheets.settings = $0 })) {
-            TVSettingsSheet().environment(theater).modifier(RemoteQuestion(active: sheets.settings))
+            TVSettingsSheet().environment(theater).environment(library).modifier(RemoteQuestion(active: sheets.settings))
         }
         .sheet(isPresented: Binding(get: { sheets.info }, set: { sheets.info = $0 })) { AboutView().modifier(RemoteQuestion(active: sheets.info)) }
         // E-012.1 (2): Apple Music starting stops the TV's own player.
@@ -904,6 +904,8 @@ struct TVSettingsSheet: View {
                 MacPickerSection()
                 // REM  LOCAL NETWORK — amber 001.13 / 002.2, 2026-11-07 (MacFinder.swift).
                 LocalNetworkSection()
+                // REM  RESTART SERVER — line 044 (RestartServer.swift).
+                RestartServerSection()
                 Section { Text("Build \(BuildStamp.number) · \(BuildStamp.commit)").foregroundStyle(.secondary) }
             }
             .navigationTitle("Settings")
