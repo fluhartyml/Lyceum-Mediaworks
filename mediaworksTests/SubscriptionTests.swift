@@ -143,6 +143,11 @@ struct SubscriptionTests {
         #expect(MoveToFolderSheet.choices(in: before.root, for: ["V/a.mp4"]).map(\.path) == ["Keep", "Keep/Funny"])
         // Files from two folders can go to either one (line 032).
         #expect(MoveToFolderSheet.choices(in: before.root, for: ["V/a.mp4", "Keep/Funny/B.mp4"]).map(\.path).contains("V"))
+        // Line 033: the tree has the same folders; a file's own folder can't be picked, and shows only if it holds others.
+        let tree = MoveToFolderSheet.tree(in: before.root, for: ["V/a.mp4"])
+        #expect(tree.map(\.path) == ["Keep"] && tree.first?.children?.map(\.path) == ["Keep/Funny"])
+        before.root.folders[1].files = [CachedFile(name: "c.mp4", kind: "video")]
+        #expect(MoveToFolderSheet.tree(in: before.root, for: ["Keep/c.mp4"]).first { $0.path == "Keep" }?.canPick == false)
         #expect(MoveToFolderSheet.isTaken("b.mp4", in: "Keep/Funny", of: before.root))
         #expect(!MoveToFolderSheet.isTaken("a.mp4", in: "Keep/Funny", of: before.root))
         let after = before.applying(CacheRequest(op: .moveItem, path: "V/a.mp4", newName: "Keep/Funny"))

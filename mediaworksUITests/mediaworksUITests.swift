@@ -538,6 +538,80 @@ final class mediaworksUITests: XCTestCase {
     }
     #endif
 
+    // REM  THE FOLDER TREE in Move to Folder (line 033). Needs the Test Mac of line 031, which deletes and moves nothing real.
+    #if os(iOS)
+    @MainActor
+    func testMoveToFolderOpensAndCloses() throws {
+        guard ProcessInfo.processInfo.environment["TEST_MAC"] != nil else { throw XCTSkip("Needs a Test Mac that refuses") }
+        let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "mac"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Subscriptions"].firstMatch.waitForExistence(timeout: 30), "No tabs")
+        sleep(3)
+        app.buttons["Subscriptions"].firstMatch.tap(); sleep(2)
+        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Monday' AND elementType IN {9, 48, 75}")).firstMatch.tap(); sleep(2)
+        app.staticTexts["Second"].firstMatch.press(forDuration: 1.2); sleep(1)
+        app.buttons["Move to Folder…"].firstMatch.tap(); sleep(2)
+        snap("F1 Closed", app)
+        let parent = app.buttons["New Videos"].firstMatch, child = app.buttons["Channel"].firstMatch
+        XCTAssertTrue(parent.exists && !child.exists, "The folders do not start closed")
+        let cell = app.cells.containing(.button, identifier: "New Videos").firstMatch
+        cell.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -24, dy: 0)).tap(); sleep(1)
+        snap("F2 Open", app)
+        XCTAssertTrue(child.exists, "The arrow did not open the folder")
+        cell.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -24, dy: 0)).tap(); sleep(1)
+        XCTAssertFalse(child.exists, "The arrow did not close the folder")
+        app.searchFields.firstMatch.tap(); app.typeText("chan"); sleep(1)
+        snap("F3 Search", app)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Channel'")).firstMatch.tap(); sleep(4)
+        snap("F4 Moved", app)
+        XCTAssertFalse(app.navigationBars["Move to Folder"].exists, "Picking a folder did not close the sheet")
+    }
+    #endif
+
+    #if os(tvOS)
+    @MainActor
+    func testTVMoveToFolderOneAtATime() throws {
+        guard ProcessInfo.processInfo.environment["TEST_MAC"] != nil else { throw XCTSkip("Needs a Test Mac that refuses") }
+        let app = XCUIApplication(), remote = XCUIRemote.shared
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-subscriptionsNewestFirst", "NO"]
+        app.launch()
+        let tabs = app.tabBars.firstMatch, any = app.descendants(matching: .any)
+        XCTAssertTrue(tabs.waitForExistence(timeout: 30), "No tab bar")
+        for _ in 0..<6 where !tabs.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists { remote.press(.up) }
+        for _ in 0..<4 where !subscriptionsTab(app).hasFocus { remote.press(.right); sleep(1) }
+        for _ in 0..<4 { remote.press(.down); sleep(1) }
+        remote.press(.select); sleep(2)
+        func go(_ title: String) {
+            let focused = NSPredicate(format: "label == %@ AND hasFocus == true", title)
+            for _ in 0..<8 where !any.matching(focused).firstMatch.exists { remote.press(.down); sleep(1) }
+            XCTAssertTrue(any.matching(focused).firstMatch.exists, "\(title) can't be reached")
+        }
+        go("Second")
+        remote.press(.select, forDuration: 1.5); sleep(2)
+        // The menu does not report its focus: Move to Trash is last, Move to Folder… just above it.
+        for _ in 0..<10 { remote.press(.down) }
+        sleep(1)
+        remote.press(.up); sleep(1)
+        snap("F0 Menu", app)
+        remote.press(.select); sleep(2)
+        snap("F1 Folders", app)
+        XCTAssertFalse(any["Channel"].firstMatch.exists, "Every level shows at once")
+        go("New Videos")
+        remote.press(.select); sleep(2)
+        snap("F2 One folder", app)
+        XCTAssertTrue(any["Move to “New Videos”"].firstMatch.exists, "The open folder can't be picked")
+        remote.press(.menu); sleep(2)
+        XCTAssertTrue(any["Music"].firstMatch.exists, "Back did not go back one folder")
+        go("New Videos")
+        remote.press(.select); sleep(2)
+        go("Channel")
+        remote.press(.select); sleep(4)
+        snap("F3 Moved", app)
+        XCTAssertFalse(any["Channel"].firstMatch.exists, "Picking a folder did not close the sheet")
+    }
+    #endif
+
     // REM  TEXT SIZE (line 023): every tab, top to bottom, at the standard text size and at a very large one. The pictures are the check.
     #if os(iOS)
     @MainActor
