@@ -68,6 +68,11 @@ struct FolderView: View {
     @Environment(\.openWindow) private var openWindow
     #endif
     @State private var quickLookURL: URL?
+    #if os(macOS)
+    /// The files waiting for a folder, as library paths, and where they are on the drive (line 032).
+    @State private var moving: [String] = []
+    @State private var movingURLs: [URL] = []
+    #endif
     // REM  FOLDER REVEALS — his ask, 2026-10-10 (screen, build 113): "these should have folder >reveals so the folder contents
     // REM  show below a revealed folder or if opened it only shows folder contents." The chevron shows a folder's contents
     // REM  indented under it; double-click still OPENS the folder and shows only its contents. Same as Commander.
@@ -98,6 +103,15 @@ struct FolderView: View {
                 .inspectorColumnWidth(min: 320, ideal: 420, max: 700)
         }
         .quickLookPreview($quickLookURL, in: quickLookList)
+        .sheet(isPresented: Binding(get: { !moving.isEmpty }, set: { if !$0 { moving = [] } })) {
+            MoveToFolderSheet(paths: moving, root: LibraryCatalog.shared.snapshot?.root) { [moving, movingURLs] folder in
+                mini.letGo(of: movingURLs)
+                Task {
+                    if let why = await LyceumPlace.moveFiles(moving, to: folder) { problem = "Not moved: \(why)." }
+                    changed()
+                }
+            }
+        }
         .onChange(of: selection) {
             // Quick Look follows the highlight while it is open.
             if quickLookURL != nil, let first = quickLookList.first, !quickLookList.contains(quickLookURL!) { quickLookURL = first }
@@ -183,8 +197,21 @@ struct FolderView: View {
                             trash: { urls in
                                 trash(urls)
                             },
-                            makePlaylist: makePlaylist)
+                            makePlaylist: makePlaylist,
+                            moveToFolder: moveToFolder(urls))
         }
+    }
+
+    /// "Move to Folder…" — offered when everything highlighted is a file in the library's listing.
+    private func moveToFolder(_ urls: Set<URL>) -> (() -> Void)? {
+        #if os(macOS)
+        let catalog = LibraryCatalog.shared
+        let paths = urls.compactMap { catalog.relative($0) }.filter { catalog.snapshot?.file(at: $0) != nil }.sorted()
+        guard !paths.isEmpty, paths.count == urls.count else { return nil }
+        return { movingURLs = Array(urls); moving = paths }
+        #else
+        return nil
+        #endif
     }
 
     /// "Make Playlist from Folder" — the folder and everything under it, as a playlist named after it.

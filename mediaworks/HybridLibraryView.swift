@@ -57,6 +57,8 @@ struct HybridLibraryView: View {
     @State private var deletingPlaylist: String?
     /// The files waiting for a name for their new watchlist (A-041).
     @State private var watchlistFor: Set<String>?
+    /// The files waiting for a folder (line 032).
+    @State private var moving: [String] = []
     // REM  HIS ASK, 2026-10-13: "can i right click a folder to either rename the folder or make a playlist from folder?" ·
     // REM  "yes build both include subfolders".
     @State private var renamingFolder: String?
@@ -142,6 +144,8 @@ struct HybridLibraryView: View {
                             Divider()
                             Button("New Watchlist…") { newName = ""; watchlistFor = paths }
                         }
+                        // REM  MOVE TO FOLDER — line 032, 2026-12-08: the Mac had it only in the Subscriptions window.
+                        Button("Move to Folder…") { moving = paths.sorted() }
                         // REM  HIS ASK, 2026-10-13: "add remove from list on right click too". A Thumbs Up list takes the
                         // REM  opposite of 👍 (unthumb); any other playlist loses just these files — the files themselves never move.
                         if case .playlist(let name) = place {
@@ -169,6 +173,12 @@ struct HybridLibraryView: View {
         .onAppear {
             if let saved = try? JSONDecoder().decode(TableColumnCustomization<Row>.self, from: savedColumns) { columns = saved }
             restoreSort()
+        }
+        .sheet(isPresented: Binding(get: { !moving.isEmpty }, set: { if !$0 { moving = [] } })) {
+            MoveToFolderSheet(paths: moving, root: snapshot?.root) { [moving] folder in
+                selection = []
+                Task { if let why = await LyceumPlace.moveFiles(moving, to: folder) { problem = "Not moved: \(why)." } }
+            }
         }
         .alert("Rename Playlist", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $newName)

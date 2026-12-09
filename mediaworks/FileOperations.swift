@@ -203,6 +203,8 @@ struct FileContextMenu: View {
     var newFolderWithItems: (([URL]) -> Void)? = nil
     /// Library only: "Make Playlist from Folder" (2026-10-14). Nil where it is not offered.
     var makePlaylist: ((URL) -> Void)? = nil
+    /// The Mac's Library only: "Move to Folder…" (line 032). Nil where it is not offered.
+    var moveToFolder: (() -> Void)? = nil
     @AppStorage("instantDelete") private var instantDelete = false
 
     var body: some View {
@@ -221,6 +223,7 @@ struct FileContextMenu: View {
             Button("New Folder with Selection (\(urls.count) Item\(urls.count == 1 ? "" : "s"))") { newFolderWithItems(Array(urls)) }
         }
         if !urls.isEmpty {
+            if let moveToFolder { Button("Move to Folder…", action: moveToFolder) }
             #if os(macOS)
             Button("Show in Finder") { FileOperations.showInFinder(Array(urls)) }
             #endif

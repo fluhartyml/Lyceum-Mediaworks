@@ -347,7 +347,7 @@ final class LibraryCatalog {
     }
 
     /// The file's path inside the library, the key the marks use.
-    private func relative(_ url: URL) -> String? {
+    func relative(_ url: URL) -> String? {
         guard let base = running?.standardizedFileURL.path else { return nil }
         let path = url.standardizedFileURL.path
         return path.hasPrefix(base + "/") ? String(path.dropFirst(base.count + 1)) : nil
@@ -768,6 +768,9 @@ final class LibraryCatalog {
         refusals = refusals.filter { Date.now.timeIntervalSince($0.value.when) < 3600 }
         if let id = request.id { refusals[id] = (why, .now) }
     }
+
+    /// Why a request made on this Mac was not done (LyceumPlace).
+    func refusal(of request: CacheRequest) -> String? { request.id.flatMap { refusals[$0]?.why } }
 
     /// The listing as devices get it: `payload`, with the refusals added when there are any.
     // REM  Added to the end of the JSON already made, so a big library is not encoded again for every device that asks.

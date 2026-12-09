@@ -140,12 +140,29 @@ struct SubscriptionTests {
         let feed = SubscriptionFeed(days: [SubscriptionDay(name: "2026 12 07", paths: ["V/a.mp4", "V/b.mp4"])], canRefresh: true)
         var before = snapshot(feed)
         before.root.folders.append(CachedFolder(name: "Keep", folders: [CachedFolder(name: "Funny", files: [CachedFile(name: "B.mp4", kind: "video")])]))
-        #expect(MoveToFolderSheet.choices(in: before.root, for: "V/a.mp4").map(\.path) == ["Keep", "Keep/Funny"])
+        #expect(MoveToFolderSheet.choices(in: before.root, for: ["V/a.mp4"]).map(\.path) == ["Keep", "Keep/Funny"])
+        // Files from two folders can go to either one (line 032).
+        #expect(MoveToFolderSheet.choices(in: before.root, for: ["V/a.mp4", "Keep/Funny/B.mp4"]).map(\.path).contains("V"))
         #expect(MoveToFolderSheet.isTaken("b.mp4", in: "Keep/Funny", of: before.root))
         #expect(!MoveToFolderSheet.isTaken("a.mp4", in: "Keep/Funny", of: before.root))
         let after = before.applying(CacheRequest(op: .moveItem, path: "V/a.mp4", newName: "Keep/Funny"))
         #expect(after.file(at: "V/a.mp4") == nil && after.file(at: "Keep/Funny/a.mp4") != nil)
         #expect(after.subscriptions?.days == [SubscriptionDay(name: "2026 12 07", paths: ["V/b.mp4"])])
+    }
+
+    /// Line 031: the Mac's reason when it gives one; from an older Mac, a file still in its place is the only sign.
+    @Test func aFailedDeleteIsNoticed() {
+        var request = CacheRequest(op: .trash, path: "V/a.mp4")
+        request.id = "1"
+        var answer = snapshot(nil)
+        answer.serverBuild = "341 · test"
+        #expect(answer.refusal(of: request) == nil)
+        answer.refusals = ["1": "No permission"]
+        #expect(answer.refusal(of: request) == "No permission")
+        answer.refusals = nil
+        answer.serverBuild = "333 · test"
+        #expect(answer.refusal(of: request) != nil)
+        #expect(answer.applying(request).refusal(of: request) == nil)
     }
 
     /// A listing from a Mac that never heard of subscriptions still opens, and a new one survives the trip.

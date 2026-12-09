@@ -149,17 +149,23 @@ enum LyceumPlace {
     }
 
     /// One request carried out where it belongs. Returns a problem, or nil.
+    // REM  A delete or move that the server could not do gives its reason (line 031). Before, only silence counted as a problem.
     private static func send(_ request: CacheRequest, to target: String?) async -> String? {
+        var request = request
+        let saysWhy = request.op == .trash || request.op == .moveItem
+        if saysWhy { request.id = UUID().uuidString }
         if let target {
-            return await LibraryPartner.shared.ask(request, to: target, timeout: 3600) == nil ? "\(target) did not respond" : nil
+            guard let data = await LibraryPartner.shared.ask(request, to: target, timeout: 3600) else { return "\(target) did not respond" }
+            return saysWhy ? (try? LibraryCache.decoder.decode(LibrarySnapshot.self, from: data))?.refusal(of: request) : nil
         }
         await LibraryCatalog.shared.carryOut(request)
-        return nil
+        return LibraryCatalog.shared.refusal(of: request)
     }
 
     private static func finish(_ problems: [String]) async -> String? {
         await LibraryPartner.shared.refresh()
-        return problems.isEmpty ? nil : problems.prefix(3).joined(separator: "; ")
+        // No period at the end: each caller finishes its own sentence.
+        return problems.isEmpty ? nil : problems.prefix(3).map { $0.hasSuffix(".") ? String($0.dropLast()) : $0 }.joined(separator: "; ")
     }
 
     // MARK: Rename · new folder · move · delete — carried out by the server holding the item
@@ -206,6 +212,11 @@ enum LyceumPlace {
             }
         }
         return await finish(problems)
+    }
+
+    /// Move to Folder… in the Library (line 032). Files already in the folder are left alone.
+    static func moveFiles(_ rels: [String], to folder: String) async -> String? {
+        await move(rels.filter { ($0 as NSString).deletingLastPathComponent != folder }, to: folder)
     }
 
     /// Asks the server(s) holding each item to put it in the Lyceum Trash.
