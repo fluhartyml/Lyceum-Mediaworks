@@ -389,6 +389,74 @@ final class mediaworksUITests: XCTestCase {
     }
     #endif
 
+    // REM  A SUBSCRIPTIONS ROW IS JUST THE VIDEO (lines 028, 029, 030): swipe or press and hold for Move to Folder and Delete, and a full
+    // REM  swipe deletes nothing. Check for New Videos is in the top bar on iPhone and iPad.
+    #if os(iOS)
+    @MainActor
+    func testSwipeASubscriptionsVideo() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "mac", "-deviceInstantDelete", "NO"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Subscriptions"].firstMatch.waitForExistence(timeout: 30), "No tabs")
+        sleep(2)
+        app.buttons["Subscriptions"].firstMatch.tap(); sleep(2)
+        snap("S1 Subscriptions", app)
+        XCTAssertTrue(app.buttons["refreshSubscriptions"].firstMatch.isHittable, "Check for New Videos is not in the top bar")
+        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Monday' AND elementType IN {9, 48, 75}")).firstMatch.tap(); sleep(2)
+        snap("S2 Day", app)
+        let video = app.staticTexts["First"].firstMatch
+        XCTAssertTrue(video.waitForExistence(timeout: 5), "No video")
+        XCTAssertFalse(app.buttons["Delete"].exists, "Delete is still on the row")
+        // Across the row, not just the word: a short drag counts as a tap.
+        func drag(from: CGFloat, to: CGFloat) {
+            let width = app.windows.firstMatch.frame.width, y = video.frame.midY, corner = app.coordinate(withNormalizedOffset: .zero)
+            corner.withOffset(CGVector(dx: width * from, dy: y)).press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: width * to, dy: y)))
+            sleep(1)
+        }
+        drag(from: 0.8, to: 0.45)
+        snap("S3 Swiped", app)
+        let delete = app.buttons["Delete"].firstMatch
+        XCTAssertTrue(delete.isHittable && app.buttons["Move to Folder"].firstMatch.isHittable, "The two swipe actions are not there")
+        delete.tap(); sleep(1)
+        snap("S4 Asks", app)
+        XCTAssertTrue(app.alerts.firstMatch.exists, "Delete did not ask")
+        app.alerts.buttons["Cancel"].tap(); sleep(1)
+        XCTAssertTrue(video.exists, "Cancel lost the video")
+        // All the way across.
+        drag(from: 0.95, to: 0.02)
+        snap("S4b Full swipe", app)
+        XCTAssertTrue(video.exists && !app.alerts.firstMatch.exists, "A full swipe acted by itself")
+        if app.buttons["Delete"].exists { app.staticTexts["Second"].firstMatch.tap(); sleep(1) }       // closes it, opens nothing
+        video.press(forDuration: 1.2); sleep(1)
+        snap("S5 Press and hold", app)
+        XCTAssertTrue(app.buttons["Delete"].exists && app.buttons["Move to Folder…"].exists, "Press and hold lacks them")
+    }
+    #endif
+
+    #if os(tvOS)
+    @MainActor
+    func testTVSubscriptionsRowIsJustTheVideo() throws {
+        let app = XCUIApplication(), remote = XCUIRemote.shared
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-subscriptionsNewestFirst", "NO"]
+        app.launch()
+        let tabs = app.tabBars.firstMatch
+        XCTAssertTrue(tabs.waitForExistence(timeout: 30), "No tab bar")
+        for _ in 0..<6 where !tabs.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists { remote.press(.up) }
+        for _ in 0..<4 where !subscriptionsTab(app).hasFocus { remote.press(.right); sleep(1) }
+        for _ in 0..<4 { remote.press(.down); sleep(1) }
+        remote.press(.select); sleep(2)
+        let video = app.buttons["First"].firstMatch
+        for _ in 0..<6 where !video.hasFocus { remote.press(.down); sleep(1) }
+        snap("S1 On the video", app)
+        XCTAssertTrue(video.hasFocus, "The video can't be reached")
+        XCTAssertFalse(app.buttons["Delete"].exists || app.buttons["Move to Folder"].exists, "The icon buttons are still there")
+        remote.press(.select, forDuration: 1.5); sleep(2)
+        snap("S2 Press and hold", app)
+        let menu = app.descendants(matching: .any)
+        XCTAssertTrue(menu["Move to Folder…"].firstMatch.exists && menu["Move to Trash"].firstMatch.exists, "Press and hold lacks them")
+    }
+    #endif
+
     // REM  TEXT SIZE (line 023): every tab, top to bottom, at the standard text size and at a very large one. The pictures are the check.
     #if os(iOS)
     @MainActor

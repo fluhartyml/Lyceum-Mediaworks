@@ -76,15 +76,19 @@ private struct MovingFile: Identifiable {
 struct SubscriptionsList: View {
     @Environment(MacLibrary.self) private var library
 
+    private func checkButton(_ feed: SubscriptionFeed) -> some View {
+        Button("Check for New Videos", systemImage: "arrow.clockwise") { library.send(CacheRequest(op: .refreshSubscriptions)) }
+            .disabled(feed.refreshing != nil || !feed.canRefresh)
+            .accessibilityIdentifier("refreshSubscriptions")
+    }
+
     var body: some View {
         List {
             if let feed = library.snapshot?.subscriptions {
                 Section {
-                    Button { library.send(CacheRequest(op: .refreshSubscriptions)) } label: {
-                        Label("Check for New Videos", systemImage: "arrow.clockwise")
-                    }
-                    .disabled(feed.refreshing != nil || !feed.canRefresh)
-                    .accessibilityIdentifier("refreshSubscriptions")
+                    #if os(tvOS)
+                    checkButton(feed)          // 030: the first row here, where the remote reaches it; in the top bar on iPhone and iPad
+                    #endif
                     RefreshStatus(feed: feed)
                     if let podcasts = feed.podcasts {
                         NavigationLink { DevicePodcasts().tvFooter() } label: {
@@ -117,6 +121,11 @@ struct SubscriptionsList: View {
         }
         .font(.lyceumBody)
         .navigationTitle("Subscriptions")
+        #if os(iOS)
+        .toolbar {
+            if let feed = library.snapshot?.subscriptions { ToolbarItem(placement: .topBarTrailing) { checkButton(feed) } }
+        }
+        #endif
         .task(id: library.snapshot?.subscriptions?.days.isEmpty == false) {
             if library.snapshot?.subscriptions?.days.isEmpty == false { await IconBadge.askOnce() }
         }
@@ -170,37 +179,34 @@ private struct SubscriptionDayList: View {
             Section {
                 ForEach(paths, id: \.self) { path in
                     if let file = library.snapshot?.file(at: path) {
+                        // REM  028 and 029, decided by his line 013 ("apple Human Interface Guidelines superceed me"): a row is just the video.
+                        // REM  Move to Folder and Delete are swipe actions and press-and-hold choices on iPhone and iPad, as in Mail, and
+                        // REM  press-and-hold choices on the Apple TV. They were two buttons on every row.
                         VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 14) {
-                                FileLink(path: path, fallback: file, queue: paths, showsCheckbox: false, focus: $focused, onLeave: { land(after: path) }, watch: watchChoice(path))
-                                #if os(tvOS)
-                                moveButton(path).labelStyle(.iconOnly)
-                                deleteButton(path).labelStyle(.iconOnly)
-                                #endif
-                            }
                             #if os(tvOS)
-                            // REM  EACH BUTTON TAKES FOCUS BY ITSELF. With the list's own style the whole row is one button on Apple TV:
-                            // REM  pressing right never reached Move to Folder or Delete (found in the simulator, 2026-12-07).
-                            .buttonStyle(.bordered)
-                            // Moving up or down lands on the video, never on the row's Delete.
-                            .focusSection()
-                            .defaultFocus($focused, path, priority: .userInitiated)
+                            FileLink(path: path, fallback: file, queue: paths, showsCheckbox: false, focus: $focused, onLeave: { land(after: path) }, watch: watchChoice(path))
+                                // REM  EACH BUTTON TAKES FOCUS BY ITSELF. With the list's own style the whole row is one button on Apple TV:
+                                // REM  pressing left never reached the checkbox's side of the row (found in the simulator, 2026-12-07).
+                                .buttonStyle(.bordered)
+                                // Moving up or down lands on the video.
+                                .focusSection()
+                                .defaultFocus($focused, path, priority: .userInitiated)
+                            #else
+                            FileLink(path: path, fallback: file, queue: paths, showsCheckbox: false, focus: $focused, onLeave: { land(after: path) }, watch: watchChoice(path), delete: { askOrTrash(path) })
                             #endif
                             WatchMark(state: PlayedMarks.shared.state(path, length: file.info?.length))
-                            #if os(iOS)
-                            // Under the name, so a long title keeps the row's width on the smallest iPhone.
-                            ViewThatFits(in: .horizontal) {
-                                HStack(spacing: 24) { moveButton(path); deleteButton(path) }
-                                VStack(alignment: .leading, spacing: 4) { moveButton(path); deleteButton(path) }
-                            }
-                            .buttonStyle(.borderless)
-                            #endif
                         }
                         #if os(iOS)
                         // As in Mail and Podcasts: swipe right for the mark.
                         .swipeActions(edge: .leading) {
                             let choice = watchChoice(path)
                             Button(choice.label, systemImage: PlayedMarks.shared.has(path) ? "circle.fill" : "checkmark.circle", action: choice.action).tint(.blue)
+                        }
+                        // Swipe left for these two. A full swipe does nothing by itself.
+                        // REM  Delete is red but has no destructive role: with the role, the list takes the row away before the question is answered.
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button("Delete", systemImage: "trash") { askOrTrash(path) }.tint(.red)
+                            Button("Move to Folder", systemImage: "folder") { moving = MovingFile(path: path) }.tint(.indigo)
                         }
                         #endif
                     }
@@ -243,18 +249,9 @@ private struct SubscriptionDayList: View {
         library.send(CacheRequest(op: .trash, path: path))
     }
 
-    private func moveButton(_ path: String) -> some View {
-        Button { moving = MovingFile(path: path) } label: { Label("Move to Folder", systemImage: "folder").frame(minHeight: 44) }
-            .accessibilityHint("Keeps \(title(path)) in a folder you choose")
-    }
-
-    private func deleteButton(_ path: String) -> some View {
-        Button(role: .destructive) { if instantDelete { trash(path) } else { deleting = path } } label: { Label("Delete", systemImage: "trash").frame(minHeight: 44) }
-            #if os(iOS)
-            .tint(.red)
-            .foregroundStyle(.red)
-            #endif
-            .accessibilityHint("Moves \(title(path)) to the library's Trash\(instantDelete ? "" : ", after asking")")
+    /// Instant Delete on: at once. Off: asks first.
+    private func askOrTrash(_ path: String) {
+        if instantDelete { trash(path) } else { deleting = path }
     }
 }
 #endif

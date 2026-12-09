@@ -1249,6 +1249,8 @@ struct FileLink: View {
     var removal: (label: String, action: () -> Void)? = nil
     /// Mark as Watched or Mark as New, in Subscriptions (WatchMarks.swift).
     var watch: (label: String, action: () -> Void)? = nil
+    /// Delete in the press-and-hold menu on iPhone and iPad, in Subscriptions (028).
+    var delete: (() -> Void)? = nil
     /// Move Up and Move Down, in a folder (FolderOrder.swift).
     var step: RowStep? = nil
     @Environment(MacLibrary.self) private var library
@@ -1388,11 +1390,13 @@ struct FileLink: View {
             if let removal { Button(removal.label) { removal.action() }.tint(.orange) }
         }
         .contextMenu {
+            if let watch { Button(watch.label) { watch.action() } }
             if let removal { Button(removal.label) { removal.action() } }
             if let step { MoveButtons(step: step) }
             // REM  MOVE TO FOLDER ON iPHONE AND iPAD — his ask 2026-12-07 (MoveToFolderSheet.swift). Your own videos are not in
             // REM  the library until they arrive, so there is nothing to move yet.
             if !MyVideos.isOwn(path) { Button { onLeave?(); moving = true } label: { Label("Move to Folder…", systemImage: "folder") } }
+            if let delete { Button(role: .destructive) { delete() } label: { Label("Delete", systemImage: "trash") } }
         }
         .sheet(isPresented: $moving) {
             MoveToFolderSheet(path: path, root: library.snapshot?.root) { library.send(CacheRequest(op: .moveItem, path: path, newName: $0)) }
