@@ -89,7 +89,7 @@ struct FolderView: View {
             } else if entries.isEmpty {
                 ContentUnavailableView("This folder is empty", systemImage: "folder")
                     .font(.lyceumBody)
-                    .contextMenu { Button("New Folder") { newFolder() } }
+                    .accessibleContextMenu { Button("New Folder") { newFolder() } }
             } else if viewMode == .list {
                 listView
             } else {
@@ -412,6 +412,8 @@ struct FolderView: View {
             guard let url = urls.first, let entry = entry(url) else { return }
             if entry.isFolder { open(url) } else if entry.isMedia { play(url) }
         }
+        // REM  THE SAME MENU AS ACCESSIBILITY ACTIONS on the selected rows — his ask 2026-12-09 (AccessibleMenu.swift).
+        .accessibilityActions { contextMenuActions(selection) }
     }
 
     // MARK: Icons
@@ -421,7 +423,7 @@ struct FolderView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: tileSize), spacing: 20)], spacing: 24) {
                 ForEach(rows) { row in
                     EntryTile(entry: row.entry, length: row.length, width: tileSize)
-                        .contextMenu { contextMenuActions([row.entry.url]) }
+                        .accessibleContextMenu { contextMenuActions([row.entry.url]) }
                         .onTapGesture(count: 2) {
                             if row.entry.isFolder { open(row.entry.url) } else if row.entry.isMedia { play(row.entry.url) }
                         }

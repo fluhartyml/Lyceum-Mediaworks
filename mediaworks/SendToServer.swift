@@ -366,7 +366,7 @@ struct SendToServerView: View {
                         .frame(width: 260, alignment: .trailing)
                         .lineLimit(2)
                 }
-                .contextMenu { if item.state == .waiting { Button("Remove from Queue") { queue.removeWaiting(item.id) } } }
+                .accessibleContextMenu { if item.state == .waiting { Button("Remove from Queue") { queue.removeWaiting(item.id) } } }
             }
             if let problem = outbox.problem { Text(problem).foregroundStyle(.orange) }
             if outbox.safeToSleep { Text("Every waiting file is also on an iPhone — this Mac may sleep.").foregroundStyle(.green) }

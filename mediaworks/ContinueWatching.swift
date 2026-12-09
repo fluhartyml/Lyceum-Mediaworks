@@ -146,7 +146,7 @@ struct ContinueWatchingRow: View {
                             #else
                             .buttonStyle(.plain)
                             #endif
-                            .contextMenu {
+                            .accessibleContextMenu {
                                 Button { ContinueWatching.shared.remove(path) } label: { Label("Remove from Continue Watching", systemImage: "minus.circle") }
                             }
                             .accessibilityIdentifier("continueWatching")

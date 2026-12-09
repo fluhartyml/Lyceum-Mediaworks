@@ -157,7 +157,7 @@ struct TVFooter: ViewModifier {
                     }
                     // REM  PLAYER CONTROLS ON A LONG PRESS — his ask, 2026-10-28: "long pressing on it i would like to see play
                     // REM  pause stop next previous media file". Click still goes back to the video; Stop also hides this button.
-                    .contextMenu {
+                    .accessibleContextMenu {
                         Button {
                             if theater.playing { theater.player.pause() } else { theater.player.play() }
                         } label: {

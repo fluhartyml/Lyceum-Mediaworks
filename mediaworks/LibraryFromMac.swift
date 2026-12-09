@@ -886,7 +886,7 @@ private struct CachedFolderList: View {
                             .foregroundStyle(.secondary).monospacedDigit()
                     }
                 }
-                .contextMenu { if canOrder { MoveButtons(step: step(sub.name, in: shownFolders.map(\.name))) } }
+                .accessibleContextMenu { if canOrder { MoveButtons(step: step(sub.name, in: shownFolders.map(\.name))) } }
             }
             .onMove(perform: canOrder ? { from, to in move(shownFolders.map(\.name), from, to) } : nil)
             ForEach(shownFiles) { file in
@@ -1367,7 +1367,7 @@ struct FileLink: View {
             }
             .modifier(FocusedPath(focus: focus, path: path))
             .onPlayPauseCommand { play() }
-            .contextMenu {
+            .accessibleContextMenu {
                 if let watch { Button(watch.label) { watch.action() } }
                 if let removal { Button(removal.label) { removal.action() } }
                 Button("Info") { showInfo = true }
@@ -1456,7 +1456,7 @@ struct FileLink: View {
         .swipeActions(edge: .trailing) {
             if let removal { Button(removal.label) { removal.action() }.tint(.orange) }
         }
-        .contextMenu {
+        .accessibleContextMenu {
             if let watch { Button(watch.label) { watch.action() } }
             if let removal { Button(removal.label) { removal.action() } }
             if let step { MoveButtons(step: step) }

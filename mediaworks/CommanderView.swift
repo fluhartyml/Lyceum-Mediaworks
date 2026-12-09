@@ -1208,6 +1208,13 @@ private struct CommanderPane: View {
             guard let url = urls.first, let entry = pane.rows.first(where: { $0.id == url })?.entry else { return }
             if entry.isFolder { pane.open(url) } else if entry.isMedia { play(url) }
         }
+        // REM  THE SAME MENU AS ACCESSIBILITY ACTIONS on the selected rows — his ask 2026-12-09 (AccessibleMenu.swift).
+        .accessibilityActions {
+            FileContextMenu(urls: pane.selection, entries: pane.rows.map(\.entry),
+                            open: { entry in if entry.isFolder { pane.open(entry.url) } else { play(entry.url) } },
+                            rename: rename, newFolder: newFolder, trash: trash,
+                            newFolderWithItems: newFolderWithItems)
+        }
         .onChange(of: pane.selection) {
             // REM  A highlight HE makes activates the pane. The highlight restored at launch does not
             // REM  — otherwise the second pane to load would steal "active" from the one he left active.
@@ -1567,6 +1574,8 @@ private struct CommanderPane: View {
         } primaryAction: { urls in
             if let url = urls.first { go(url) }
         }
+        // REM  THE SAME MENU AS ACCESSIBILITY ACTIONS on the selected rows — his ask 2026-12-09 (AccessibleMenu.swift).
+        .accessibilityActions { if let url = driveSelection.first { Button("Open") { go(url) } } }
         .onChange(of: driveSelection) { if !driveSelection.isEmpty { activate() } }
     }
 }

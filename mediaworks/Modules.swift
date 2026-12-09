@@ -122,7 +122,7 @@ struct ModulesSettingsView: View {
                     .disabled(modules.isOn(module) && !modules.canTurnOff(module))
                     .accessibilityIdentifier("module-\(module.rawValue)")
                     // Press and hold — the Apple TV's way to reorder, and an easier one than dragging on the iPhone.
-                    .contextMenu {
+                    .accessibleContextMenu {
                         Button { modules.move(module, by: -1) } label: { Label("Move Up", systemImage: "arrow.up") }
                             .disabled(!modules.canMove(module, by: -1))
                         Button { modules.move(module, by: 1) } label: { Label("Move Down", systemImage: "arrow.down") }

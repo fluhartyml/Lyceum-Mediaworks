@@ -80,6 +80,42 @@ struct HybridLibraryView: View {
         return names.contains(LibraryCache.watchlist) ? names : [LibraryCache.watchlist] + names
     }
 
+    /// The Library table's right-click menu — also its accessibility actions (flat: no submenu).
+    @ViewBuilder private func rowMenu(_ paths: Set<String>, flat: Bool = false) -> some View {
+        Button("Play") { play(paths.first) }
+        Divider()
+        Button("Check") { send(.check, paths) }
+        Button("Uncheck") { send(.uncheck, paths) }
+        Button("👍 Thumbs Up") { send(.thumbsUp, paths) }
+        Button("👎 Thumbs Down") { send(.thumbsDown, paths) }
+        // REM  WATCHLISTS — amber A-041: put the selection on a watchlist; New Watchlist… names one.
+        // REM  Flat for Accessibility (2026-12-09): an action can't open a submenu, so each list is its own action.
+        if flat {
+            ForEach(watchlists, id: \.self) { name in
+                Button("Add to \(LibraryCache.watchlistTitle(name))") { send(.addToPlaylist, paths, playlist: name) }
+            }
+            Button("New Watchlist…") { newName = ""; watchlistFor = paths }
+        } else {
+            Menu("Add to Watchlist") {
+                ForEach(watchlists, id: \.self) { name in
+                    Button(LibraryCache.watchlistTitle(name)) { send(.addToPlaylist, paths, playlist: name) }
+                }
+                Divider()
+                Button("New Watchlist…") { newName = ""; watchlistFor = paths }
+            }
+        }
+        // REM  MOVE TO FOLDER — line 032, 2026-12-08: the Mac had it only in the Subscriptions window.
+        Button("Move to Folder…") { moving = paths.sorted() }
+        // REM  HIS ASK, 2026-10-13: "add remove from list on right click too". A Thumbs Up list takes the
+        // REM  opposite of 👍 (unthumb); any other playlist loses just these files — the files themselves never move.
+        if case .playlist(let name) = place {
+            Divider()
+            Button("Remove from “\(name)”") {
+                LibraryCache.isThumbsUp(name) ? send(.unthumb, paths) : send(.removeFromPlaylist, paths, playlist: name)
+            }
+        }
+    }
+
     var body: some View {
         NavigationSplitView {
             List(selection: $place) {
@@ -90,7 +126,7 @@ struct HybridLibraryView: View {
                         ForEach(lists.keys.sorted(by: LibraryCache.playlistOrder), id: \.self) { name in
                             Label("\(name)  (\(lists[name]?.count ?? 0))", systemImage: LibraryCache.isThumbsUp(name) ? "hand.thumbsup.fill" : LibraryCache.isWatchlist(name) ? "eye" : "music.note.list")
                                 .tag(Place.playlist(name))
-                                .contextMenu {
+                                .accessibleContextMenu {
                                     Button("Rename…") { newName = name; renaming = name }
                                     Button("Delete Playlist…", role: .destructive) { deletingPlaylist = name }
                                 }
@@ -100,7 +136,7 @@ struct HybridLibraryView: View {
                 Section("Lyceum") {
                     OutlineGroup(HybridFolder.tree(snapshot?.root ?? CachedFolder(name: ""), ""), children: \.children) { node in
                         Label("\(node.name)  (\(node.count))", systemImage: "folder").tag(Place.folder(node.path))
-                            .contextMenu {
+                            .accessibleContextMenu {
                                 Button("Rename Folder…") { newName = node.name; renamingFolder = node.path }
                                 Button("Make Playlist from Folder") { playlistFromFolder(node.path) }
                             }
@@ -130,31 +166,10 @@ struct HybridLibraryView: View {
                     .onChange(of: columns) { if let data = try? JSONEncoder().encode(columns) { savedColumns = data } }
                     .onChange(of: sortOrder) { saveSort() }
                     .contextMenu(forSelectionType: String.self) { paths in
-                        Button("Play") { play(paths.first) }
-                        Divider()
-                        Button("Check") { send(.check, paths) }
-                        Button("Uncheck") { send(.uncheck, paths) }
-                        Button("👍 Thumbs Up") { send(.thumbsUp, paths) }
-                        Button("👎 Thumbs Down") { send(.thumbsDown, paths) }
-                        // REM  WATCHLISTS — amber A-041: put the selection on a watchlist; New Watchlist… names one.
-                        Menu("Add to Watchlist") {
-                            ForEach(watchlists, id: \.self) { name in
-                                Button(LibraryCache.watchlistTitle(name)) { send(.addToPlaylist, paths, playlist: name) }
-                            }
-                            Divider()
-                            Button("New Watchlist…") { newName = ""; watchlistFor = paths }
-                        }
-                        // REM  MOVE TO FOLDER — line 032, 2026-12-08: the Mac had it only in the Subscriptions window.
-                        Button("Move to Folder…") { moving = paths.sorted() }
-                        // REM  HIS ASK, 2026-10-13: "add remove from list on right click too". A Thumbs Up list takes the
-                        // REM  opposite of 👍 (unthumb); any other playlist loses just these files — the files themselves never move.
-                        if case .playlist(let name) = place {
-                            Divider()
-                            Button("Remove from “\(name)”") {
-                                LibraryCache.isThumbsUp(name) ? send(.unthumb, paths) : send(.removeFromPlaylist, paths, playlist: name)
-                            }
-                        }
+                        rowMenu(paths)
                     } primaryAction: { paths in play(paths.first) }
+                    // REM  THE SAME MENU AS ACCESSIBILITY ACTIONS on the selected rows — his ask 2026-12-09 (AccessibleMenu.swift).
+                    .accessibilityActions { rowMenu(selection, flat: true) }
                     Divider()
                     Text(roleLine).foregroundStyle(.secondary).padding(8).frame(maxWidth: .infinity, alignment: .leading)
                 }

@@ -292,7 +292,7 @@ struct MacSubscriptionsView: View {
                     UnwatchedCount(count: PlayedMarks.shared.unwatched(day.paths))
                 }
                 .tag(day.name)
-                .contextMenu {
+                .accessibleContextMenu {
                     Button("Mark All as Watched") { for path in day.paths { PlayedMarks.shared.set(path, watched: true) } }
                     Button("Mark All as New") { for path in day.paths { PlayedMarks.shared.set(path, watched: false) } }
                 }
@@ -334,14 +334,10 @@ struct MacSubscriptionsView: View {
                         .buttonStyle(.borderless)
                     }
                     .contextMenu(forSelectionType: String.self) { paths in
-                        if let path = paths.first {
-                            Button("Play") { play(path, in: day) }
-                            let watched = PlayedMarks.shared.has(path)
-                            Button(watched ? "Mark as New" : "Mark as Watched") { PlayedMarks.shared.set(path, watched: !watched) }
-                            Button("Move to Folder…") { moving = MovingFile(path: path) }
-                            Button("Delete…", role: .destructive) { deleting = path }
-                        }
+                        videoMenu(paths.first, in: day)
                     } primaryAction: { paths in play(paths.first, in: day) }
+                    // REM  THE SAME MENU AS ACCESSIBILITY ACTIONS on the selected rows — his ask 2026-12-09 (AccessibleMenu.swift).
+                    .accessibilityActions { videoMenu(chosen, in: day) }
                     .onDeleteCommand { deleting = chosen }
                 } else if feed == nil {
                     ContentUnavailableView("No Subscriptions Folder", systemImage: "play.square.stack",
@@ -378,6 +374,17 @@ struct MacSubscriptionsView: View {
         .alert("Subscriptions", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button("OK") { problem = nil }
         } message: { Text(problem ?? "") }
+    }
+
+    /// The right-click menu for one video of a day — also its accessibility actions.
+    @ViewBuilder private func videoMenu(_ path: String?, in day: SubscriptionDay) -> some View {
+        if let path {
+            Button("Play") { play(path, in: day) }
+            let watched = PlayedMarks.shared.has(path)
+            Button(watched ? "Mark as New" : "Mark as Watched") { PlayedMarks.shared.set(path, watched: !watched) }
+            Button("Move to Folder…") { moving = MovingFile(path: path) }
+            Button("Delete…", role: .destructive) { deleting = path }
+        }
     }
 
     private func play(_ path: String?, in day: SubscriptionDay) {
