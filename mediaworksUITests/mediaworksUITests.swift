@@ -457,6 +457,87 @@ final class mediaworksUITests: XCTestCase {
     }
     #endif
 
+    // REM  A DELETE OR MOVE THAT FAILS (line 031), against a Test Mac that refuses "First", never answers about "Second", takes the
+    // REM  move of "First" and fails it afterwards, and deletes "Third". The first two come back with Apple's alert; Third just goes.
+    #if os(iOS)
+    @MainActor
+    func testAFailedDeleteComesBackAndSaysWhy() throws {
+        guard ProcessInfo.processInfo.environment["TEST_MAC"] != nil else { throw XCTSkip("Needs a Test Mac that refuses") }
+        let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "mac", "-deviceInstantDelete", "YES"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Subscriptions"].firstMatch.waitForExistence(timeout: 30), "No tabs")
+        sleep(3)
+        app.buttons["Subscriptions"].firstMatch.tap(); sleep(2)
+        func open(_ day: String) {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND elementType IN {9, 48, 75}", day)).firstMatch.tap(); sleep(2)
+        }
+        func hold(_ title: String, _ choice: String) {
+            app.staticTexts[title].firstMatch.press(forDuration: 1.2); sleep(1)
+            app.buttons[choice].firstMatch.tap()
+        }
+        func says(_ title: String, _ words: String, _ picture: String) {
+            XCTAssertTrue(app.alerts[title].waitForExistence(timeout: 40), "No alert: \(title)")
+            snap(picture, app)
+            XCTAssertTrue(app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.exists, "The alert does not say why")
+            app.alerts.buttons["OK"].tap(); sleep(1)
+        }
+        open("Monday")
+        hold("First", "Delete")
+        says("“First” Wasn’t Deleted", "permission", "F1 Refused")
+        XCTAssertTrue(app.staticTexts["First"].firstMatch.exists, "First did not come back")
+        hold("Second", "Delete")
+        says("“Second” Wasn’t Deleted", "can’t be reached", "F2 Out of reach")
+        XCTAssertTrue(app.staticTexts["Second"].firstMatch.exists, "Second did not come back")
+        hold("First", "Move to Folder…"); sleep(2)
+        app.buttons["Music"].firstMatch.tap()
+        says("“First” Wasn’t Moved", "did not respond", "F3 Failed later")
+        XCTAssertTrue(app.staticTexts["First"].firstMatch.exists, "First did not come back after the move")
+        snap("F4 All back", app)
+        if app.navigationBars.buttons["Subscriptions"].exists { app.navigationBars.buttons["Subscriptions"].firstMatch.tap() } else { app.navigationBars.buttons.firstMatch.tap() }
+        sleep(2)
+        open("Tuesday")
+        hold("Third", "Delete"); sleep(6)
+        snap("F5 Deleted", app)
+        XCTAssertFalse(app.staticTexts["Third"].exists || app.alerts.firstMatch.exists, "A delete that worked did not just go")
+    }
+    #endif
+
+    #if os(tvOS)
+    @MainActor
+    func testTVAFailedDeleteComesBackAndSaysWhy() throws {
+        guard ProcessInfo.processInfo.environment["TEST_MAC"] != nil else { throw XCTSkip("Needs a Test Mac that refuses") }
+        let app = XCUIApplication(), remote = XCUIRemote.shared
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-subscriptionsNewestFirst", "NO", "-deviceInstantDelete", "YES"]
+        app.launch()
+        let tabs = app.tabBars.firstMatch
+        XCTAssertTrue(tabs.waitForExistence(timeout: 30), "No tab bar")
+        for _ in 0..<6 where !tabs.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists { remote.press(.up) }
+        for _ in 0..<4 where !subscriptionsTab(app).hasFocus { remote.press(.right); sleep(1) }
+        for _ in 0..<4 { remote.press(.down); sleep(1) }
+        remote.press(.select); sleep(2)
+        func trash(_ title: String, _ words: String, _ picture: String) {
+            let video = app.buttons[title].firstMatch
+            for _ in 0..<6 where !video.hasFocus { remote.press(.down); sleep(1) }
+            for _ in 0..<6 where !video.hasFocus { remote.press(.up); sleep(1) }
+            XCTAssertTrue(video.hasFocus, "\(title) can't be reached")
+            remote.press(.select, forDuration: 1.5); sleep(2)
+            let choice = app.descendants(matching: .any)["Move to Trash"].firstMatch
+            for _ in 0..<6 where !choice.hasFocus { remote.press(.down); sleep(1) }
+            remote.press(.select)
+            XCTAssertTrue(app.alerts["“\(title)” Wasn’t Deleted"].waitForExistence(timeout: 40), "No alert for \(title)")
+            snap(picture, app)
+            XCTAssertTrue(app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.exists, "The alert does not say why")
+            remote.press(.select); sleep(2)
+            XCTAssertFalse(app.alerts.firstMatch.exists, "OK did not close it")
+            XCTAssertTrue(app.buttons[title].firstMatch.exists, "\(title) did not come back")
+        }
+        trash("First", "permission", "F1 Refused")
+        trash("Second", "can’t be reached", "F2 Out of reach")
+        snap("F3 Both back", app)
+    }
+    #endif
+
     // REM  TEXT SIZE (line 023): every tab, top to bottom, at the standard text size and at a very large one. The pictures are the check.
     #if os(iOS)
     @MainActor

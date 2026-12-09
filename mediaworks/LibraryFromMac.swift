@@ -116,8 +116,9 @@ final class MacLibrary {
     func send(_ request: CacheRequest) {
         var request = request
         request.device = Self.deviceName
+        if ChangeProblems.covers(request) { request.id = UUID().uuidString }
         pending.append(request)
-        // Shown here at once, as 👍/👎 are — the Mac's answer then confirms it.
+        // Shown here at once, as 👍/👎 are — the Mac's answer then confirms it, or puts it back and says why (line 031).
         if let copy = snapshot { snapshot = copy.applying(request) }
         Task { await fetch() }
     }
@@ -145,26 +146,33 @@ final class MacLibrary {
         #if os(iOS)
         guard !MyVideos.isOwn(path) else { return }
         #endif
-        pending.append(CacheRequest(op: op, path: path, device: Self.deviceName))
-        if var copy = snapshot {
-            if op != .unthumb { copy.root = Self.marking(copy.root, path.split(separator: "/").map(String.init), op) }
-            if op == .unthumb {
-                var lists = copy.playlists ?? [:]
-                for name in lists.keys where LibraryCache.isThumbsUp(name) {
-                    lists[name]?.removeAll { $0 == path }
-                    if lists[name]?.isEmpty == true { lists[name] = nil }
-                }
-                copy.playlists = lists
-            }
-            if op == .thumbsUp {
-                let name = copy.thumbsUpList(for: path)
-                var list = copy.playlists?[name] ?? []
-                if !list.contains(path) { list.append(path) }
-                copy.playlists = (copy.playlists ?? [:]).merging([name: list]) { $1 }
-            }
-            snapshot = copy
-        }
+        let request = CacheRequest(op: op, path: path, device: Self.deviceName)
+        pending.append(request)
+        if let copy = snapshot { snapshot = Self.showing(request, in: copy) }
         Task { await fetch() }
+    }
+
+    /// The listing with one waiting change in it.
+    private static func showing(_ request: CacheRequest, in listing: LibrarySnapshot) -> LibrarySnapshot {
+        let op = request.op
+        guard [.check, .uncheck, .thumbsUp, .thumbsDown, .unthumb].contains(op), let path = request.path else { return listing.applying(request) }
+        var copy = listing
+        if op != .unthumb { copy.root = Self.marking(copy.root, path.split(separator: "/").map(String.init), op) }
+        if op == .unthumb {
+            var lists = copy.playlists ?? [:]
+            for name in lists.keys where LibraryCache.isThumbsUp(name) {
+                lists[name]?.removeAll { $0 == path }
+                if lists[name]?.isEmpty == true { lists[name] = nil }
+            }
+            copy.playlists = lists
+        }
+        if op == .thumbsUp {
+            let name = copy.thumbsUpList(for: path)
+            var list = copy.playlists?[name] ?? []
+            if !list.contains(path) { list.append(path) }
+            copy.playlists = (copy.playlists ?? [:]).merging([name: list]) { $1 }
+        }
+        return copy
     }
 
     /// The playlists, Thumbs Up first, then by name.
@@ -223,8 +231,18 @@ final class MacLibrary {
         defer { looking = false }
         // Waiting changes go first, one per connection; each answer is the whole cache with that change in it.
         while let next = pending.first {
-            guard let data = await Self.ask(next), let fresh = try? LibraryCache.decoder.decode(LibrarySnapshot.self, from: data) else { return }
+            var answer = await Self.ask(next)
+            // REM  A delete or move is asked twice: the Mac may have done it and only its answer was lost.
+            if answer == nil, ChangeProblems.covers(next) { answer = await Self.ask(next) }
+            guard let data = answer, let fresh = try? LibraryCache.decoder.decode(LibrarySnapshot.self, from: data) else {
+                giveUpWaiting()
+                return
+            }
             pending.removeFirst()
+            if ChangeProblems.covers(next) {
+                if let why = fresh.refusal(of: next) { problems.add(next, named: name(next, in: fresh), why: why) }
+                else { taken = taken.suffix(19) + [next] }
+            }
             take(fresh, data)
         }
         guard let data = await Self.ask(CacheRequest(op: .get)),
@@ -239,8 +257,37 @@ final class MacLibrary {
         take(fresh, data)
     }
 
+    // REM  LINE 031 — SAY SO WHEN A DELETE OR MOVE FAILS (2026-12-08). His words: "i think ive actually seen this failure first
+    // REM  hand, i deleted a music video and it kept showing up." The video left the list at once and nothing said the Mac had
+    // REM  not done it. Now it comes back to the list and Apple's alert says why (ChangeProblems.swift).
+    // REM  OUT OF REACH: a delete or move no longer waits on the device. It is back in the list, so doing it later, unasked,
+    // REM  would be a surprise. Marks, tags and playlists still wait, as before (002b).
+    @ObservationIgnored private let problems = ChangeProblems()
+    /// Deletes and moves the Mac took. One passed to another server can still fail; a later answer says so.
+    @ObservationIgnored private var taken: [CacheRequest] = []
+
+    /// The Mac can't be reached: waiting deletes and moves are dropped, and their files shown again.
+    private func giveUpWaiting() {
+        let dropped = pending.filter(ChangeProblems.covers)
+        guard !dropped.isEmpty else { return }
+        pending.removeAll(where: ChangeProblems.covers)
+        if let last = LibraryCache.load() { snapshot = pending.reduce(last) { Self.showing($1, in: $0) } }
+        for request in dropped { problems.add(request, named: name(request, in: snapshot), why: nil) }
+    }
+
+    private func name(_ request: CacheRequest, in listing: LibrarySnapshot?) -> String {
+        let path = request.path ?? ""
+        return listing?.file(at: path)?.info?.title ?? ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+    }
+
     private func take(_ fresh: LibrarySnapshot, _ data: Data, fromCloud: Bool = false) {
-        snapshot = fresh
+        // Changes still waiting stay shown: the second of two quick deletes must not flash back into the list.
+        snapshot = pending.reduce(fresh) { Self.showing($1, in: $0) }
+        for request in taken {
+            guard let id = request.id, let why = fresh.refusals?[id] else { continue }
+            taken.removeAll { $0.id == id }
+            problems.add(request, named: name(request, in: fresh), why: why)
+        }
         self.fromCloud = fromCloud
         if !fromCloud { heard = .now }
         try? data.write(to: LibraryCache.fileURL, options: .atomic)

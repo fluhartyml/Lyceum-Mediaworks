@@ -67,6 +67,8 @@ final class LibraryCatalog {
     /// Streams open now, by the caller's address.
     private(set) var streamsByAddress: [String: Int] = [:]
     @ObservationIgnored private var payload = Data()
+    /// Line 031: the devices' deletes and moves that failed, by request id. Kept an hour, for a move that fails late.
+    @ObservationIgnored private var refusals: [String: (why: String, when: Date)] = [:]
     /// THIS Mac's own listing, before the partner mini's half is merged in (N16) — what `getOwn` answers.
     @ObservationIgnored private var ownSnapshot: LibrarySnapshot?
     @ObservationIgnored private var ownPayload = Data()
@@ -761,6 +763,20 @@ final class LibraryCatalog {
         return url.path.hasPrefix(root.path + "/") ? url : nil
     }
 
+    /// Notes why a device's delete or move was not done; the device reads it in its next answer (line 031).
+    private func refuse(_ request: CacheRequest, _ why: String) {
+        refusals = refusals.filter { Date.now.timeIntervalSince($0.value.when) < 3600 }
+        if let id = request.id { refusals[id] = (why, .now) }
+    }
+
+    /// The listing as devices get it: `payload`, with the refusals added when there are any.
+    // REM  Added to the end of the JSON already made, so a big library is not encoded again for every device that asks.
+    private var answerPayload: Data {
+        let recent = refusals.filter { Date.now.timeIntervalSince($0.value.when) < 3600 }.mapValues(\.why)
+        guard !recent.isEmpty, payload.last == UInt8(ascii: "}"), let more = try? LibraryCache.encoder.encode(recent) else { return payload }
+        return payload.dropLast() + Data(",\"refusals\":".utf8) + more + Data("}".utf8)
+    }
+
     /// Carries out an iPad's tag edit or Trash move, records it with what it was before, then refreshes the cache.
     // REM  HIS DESIGN, 2026-10-10: the iPad "can edit tags and send changes to the mac it can use the meadiaworks web scraper
     // REM  tools" (003a) · "the ipad can delete but maybe they only delter to the trasgcan and only the mac can instantly
@@ -772,6 +788,7 @@ final class LibraryCatalog {
         guard let url = place, let path = request.path, let store, let root = running else {
             // REM  A device's delete that could not even start (no open library here) counts for the 5 AM check.
             if request.op == .trash { failedDeletes += 1 }
+            refuse(request, "The library is not open on “\(LibraryPartner.shared.me)”")
             return
         }
         let who = request.device ?? "A device"
@@ -866,21 +883,42 @@ final class LibraryCatalog {
         case .moveItem:
             guard let destination = request.newName, !destination.isEmpty else { return }
             if let problem = await moveInLyceum(url, path: path, to: destination, root: root, store: store) {
+                refuse(request, problem)
                 report("\(who): “\(url.lastPathComponent)” was not moved — \(problem)"); return
             }
             change.newName = destination
             report("\(who) moved “\(url.lastPathComponent)” to “\(destination)”")
         case .trash:
-            guard let trash = store.trashFolder,
-                  let moved = try? LibraryStore.moveToTrash([url], libraryRoot: root, trash: trash).first else { failedDeletes += 1; return }
-            let base = root.standardizedFileURL.path + "/"
-            change.trashedTo = String(moved.1.standardizedFileURL.path.dropFirst(base.count))
+            // REM  ALREADY GONE, with the library there: what the device asked for is so. It happens when the first answer was
+            // REM  lost and the device asks again (MacLibrary.fetchOnce). Nothing to record; the listing drops it below.
+            if FileManager.default.fileExists(atPath: root.path), !FileManager.default.fileExists(atPath: url.path) {
+                drop(request)
+                return
+            }
+            do {
+                guard let trash = store.trashFolder,
+                      let moved = try LibraryStore.moveToTrash([url], libraryRoot: root, trash: trash).first else {
+                    throw CocoaError(.fileNoSuchFile)
+                }
+                let base = root.standardizedFileURL.path + "/"
+                change.trashedTo = String(moved.1.standardizedFileURL.path.dropFirst(base.count))
+            } catch {
+                failedDeletes += 1
+                refuse(request, error.localizedDescription)
+                report("\(who): “\(url.lastPathComponent)” was not moved to the Trash — \(error.localizedDescription)")
+                return
+            }
             report("\(who) moved “\(url.lastPathComponent)” to the Trash")
         default:
             return
         }
         deviceChanges.insert(change, at: 0)
         saveChanges()
+        drop(request)
+    }
+
+    /// Puts a change just carried out into the listings, then reads the drive again.
+    private func drop(_ request: CacheRequest) {
         // REM  This Mac's own half too: the other servers ask for that one (.getOwn), and until the walk ended they were told the
         // REM  file was still in its old place — a delete or move there looked undone (found 2026-12-07).
         if let own = ownSnapshot?.applying(request), let data = try? LibraryCache.encoder.encode(own) {
@@ -1203,13 +1241,13 @@ final class LibraryCatalog {
             if [.setTags, .trash, .renameFolder, .playlistFromFolder, .renameFile, .newFolder, .moveItem].contains(request.op) {
                 Task { @MainActor in
                     await carryOut(request)
-                    connection.send(content: Framing.frame(payload), completion: .contentProcessed { _ in connection.cancel() })
+                    connection.send(content: Framing.frame(answerPayload), completion: .contentProcessed { _ in connection.cancel() })
                 }
                 return
             }
             apply(request)
         }
-        connection.send(content: Framing.frame(payload), completion: .contentProcessed { _ in connection.cancel() })
+        connection.send(content: Framing.frame(answerPayload), completion: .contentProcessed { _ in connection.cancel() })
     }
 
     // MARK: Streaming a file to a video player (platforms N05)
@@ -1436,7 +1474,7 @@ extension LibraryCatalog {
             let local = libraryFile(path).map { FileManager.default.fileExists(atPath: $0.path) } ?? false
             return !local && snapshot?.file(at: path)?.host != nil
         }()
-        func answer() { connection.send(content: Framing.frame(payload), completion: .contentProcessed { _ in connection.cancel() }) }
+        func answer() { connection.send(content: Framing.frame(answerPayload), completion: .contentProcessed { _ in connection.cancel() }) }
         switch request.op {
         case .check, .uncheck, .thumbsUp, .thumbsDown, .unthumb, .setTags, .trash:
             guard isPartnerFile else { return false }
@@ -1444,7 +1482,8 @@ extension LibraryCatalog {
             if let current = snapshot { snapshot = current.applying(request) }
             guard let host else { return false }
             Task {
-                _ = await partner.ask(request, to: host)
+                let reply = await partner.ask(request, to: host)
+                if request.op == .trash { noteRefusal(of: request, from: host, reply) }
                 await partner.refresh()
                 answer()
             }
@@ -1465,19 +1504,25 @@ extension LibraryCatalog {
             return true
         case .moveItem:
             // REM  A MOVE GOES TO THE SERVER HOLDING THE FILE, as a delete does. Before 2026-12-07 it was tried here, where the
-            // REM  file is not, and failed. The device is answered at once: between servers a big video takes a while to copy.
+            // REM  file is not, and failed. The device waits 5 seconds at most: between servers a big video takes a while to copy.
+            // REM  A move that fails after that is in the device's next answer, within a minute (line 031).
             guard isPartnerFile, let host else { return false }
             if let current = snapshot {
                 let changed = current.applying(request)
                 snapshot = changed
                 if let data = try? LibraryCache.encoder.encode(changed) { payload = data }
             }
-            answer()
+            let once = OnceFlag()
             Task {
-                if await partner.ask(request, to: host, timeout: 3600) == nil {
-                    report("“\((path as NSString).lastPathComponent)” may not have moved — \(host) did not respond")
-                }
+                let reply = await partner.ask(request, to: host, timeout: 3600)
+                if reply == nil { report("“\((path as NSString).lastPathComponent)” may not have moved — \(host) did not respond") }
+                noteRefusal(of: request, from: host, reply)
                 await partner.refresh()
+                if once.first() { answer() }
+            }
+            Task {
+                try? await Task.sleep(for: .seconds(5))
+                if once.first() { answer() }
             }
             return true
         case .renamePlaylist, .checkAll, .uncheckAll, .deletePlaylist, .checkFolder, .uncheckFolder:
@@ -1492,6 +1537,15 @@ extension LibraryCatalog {
         default:
             return false
         }
+    }
+
+    /// Line 031: what the server holding the file said about a delete or move passed on to it.
+    private func noteRefusal(of request: CacheRequest, from host: String, _ reply: Data?) {
+        guard let reply, let listing = try? LibraryCache.decoder.decode(LibrarySnapshot.self, from: reply) else {
+            refuse(request, "“\(host)”, which holds it, did not respond")
+            return
+        }
+        if let why = listing.refusal(of: request) { refuse(request, why) }
     }
 
     /// Streams a partner file: from the buffer copy as it fills, or straight from the partner when the guard says no room

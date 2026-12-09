@@ -104,6 +104,9 @@ nonisolated struct LibrarySnapshot: Codable, Sendable {
     var subscriptions: SubscriptionFeed?
     /// His own order for folders, by library path (FolderOrder.swift) — `root` is already in it. Nil from a Mac older than 327.
     var orders: [String: FolderOrder]?
+    /// Line 031: deletes and moves that could not be done, by the request's id, each with why. Added only to the answer a
+    /// device gets (LibraryCatalog.answerPayload). Nil when there are none, or from a Mac older than 341.
+    var refusals: [String: String]?
 }
 
 /// One follower's change to the master's checkmarks and playlists — adds and removes only, so a change made while the master
@@ -204,6 +207,8 @@ nonisolated struct CacheRequest: Codable, Sendable, Hashable {
     /// The asking app's build number — so a serving Mac knows when it is behind the devices it serves (MorningRestart's
     /// build check, his "yes add the build check", 2026-11-09). Nil from builds before 267; older Macs ignore it.
     var build: Int? = Int(BuildStamp.number)
+    /// Line 031: a device's delete or move carries one, so the answer can say which request failed. Older Macs ignore it.
+    var id: String?
 }
 
 /// One change a phone or iPad made, as the Mac recorded it — with what it was before, so it can be undone (platforms 002e/f).
@@ -270,6 +275,8 @@ nonisolated enum LibraryCache {
     static let renameFileBuild = 210
     /// A server keeps folder orders for every device from build 327 on (FolderOrder.swift).
     static let folderOrderBuild = 327
+    /// A server says why a delete or move failed from build 341 on (line 031, LibrarySnapshot.refusals).
+    static let refusalsBuild = 341
     /// The Bonjour service the Mac announces on the home network.
     static let serviceType = "_lyceum._tcp"
 
@@ -386,6 +393,15 @@ nonisolated enum Framing {
 }
 
 nonisolated extension LibrarySnapshot {
+    /// Why the Mac that sent this answer did not do `request` (a delete or a move). Nil when it did.
+    // REM  A Mac older than 341 never says. There, a file still listed in its old place is the only sign.
+    func refusal(of request: CacheRequest) -> String? {
+        if let id = request.id, let why = refusals?[id] { return why }
+        let build = serverBuild?.split(separator: " ").first.flatMap { Int($0) } ?? 0
+        guard build < LibraryCache.refusalsBuild, let path = request.path, file(at: path) != nil else { return nil }
+        return "“\(macName)” could not \(request.op == .trash ? "move it to the Trash" : "move it")"
+    }
+
     /// The Thumbs Up list 👍 puts this file in — by its Media Kind tag.
     func thumbsUpList(for path: String) -> String { LibraryCache.thumbsUp(forKind: file(at: path)?.info?.mediaKind) }
 
