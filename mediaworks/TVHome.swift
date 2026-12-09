@@ -233,7 +233,9 @@ final class TVTheater {
         // REM  E-012.1 — a song gets a screensaver behind it; a video plays alone.
         if let song = ScreensaverPairing.shared.song(path) { saver.start(info: song.info) } else { saver.stop() }
         Task {
-            guard let url = await MacLibrary.playURL(path) else { problem = "Your Mac is out of reach."; return }   // E-013
+            let found = await MacLibrary.playURL(path)   // E-013
+            guard presented, current == path else { return }   // stopped, or another one was picked, while this one was being found (line 037)
+            guard let url = found else { problem = "Your Mac is out of reach."; return }
             problem = nil
             let item = AVPlayerItem(url: url)
             item.externalMetadata = [Self.titleTag((path as NSString).deletingPathExtension.components(separatedBy: "/").last ?? path)]
@@ -300,6 +302,10 @@ final class TVTheater {
     func skip(_ seconds: Double) {
         player.seek(to: CMTime(seconds: max(0, player.currentTime().seconds + seconds), preferredTimescale: 600))
     }
+    // REM  STOP ALSO STOPS WHAT IS STILL LOADING (line 037): a file being found when Apple Music started was not canceled. It
+    // REM  began a moment later and took the sound.
+    // REM  stop() empties the order and closes the player, which is what load()'s check looks for. A counter here froze the
+    // REM  picture on its first frame while the player said Playing (Apple TV simulator, 2026-12-08), cause not found.
     func stop() { keeper.leave(); player.pause(); player.replaceCurrentItem(with: nil); saver.stop(); order = PlayOrder(); presented = false }
 
     // MARK: Forward / reverse buttons — TV remotes over HDMI, Control Center's Apple TV Remote (platforms 004e)

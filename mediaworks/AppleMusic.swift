@@ -18,6 +18,7 @@
 
 import SwiftUI
 import MusicKit
+import AVFoundation
 
 @MainActor
 @Observable
@@ -48,6 +49,14 @@ final class AppleMusicPlayback {
     private(set) var songTitle: String?
     private(set) var songArtist: String?
     private(set) var isPlaying = false
+    // REM  IT PLAYS, THEN PAUSES BY ITSELF, his Apple TV 2026-12-08 (line 037, build 333): "the apple music plays fast enough to
+    // REM  pause", a music note on a black screen and no word of why. A pause in the first seconds that nobody asked for is now
+    // REM  said on the song's screen, and goes to the Mac's Playback Log with what the player knew. It is not started again by
+    // REM  itself: the remote's own Play/Pause button goes straight to Apple Music and looks the same from here.
+    /// Said on the song's screen when Apple Music paused right after it started.
+    private(set) var pausedItself: String?
+    @ObservationIgnored private var startedAt = Date.distantPast
+    @ObservationIgnored private var quietChecks = 0
     /// The screen with the screensaver behind the song.
     var fullScreen = false
     /// The muted screensaver behind the song (MusicOverVideo.swift).
@@ -143,6 +152,12 @@ final class AppleMusicPlayback {
         starting = id
         defer { starting = nil }
         stopOthers()
+        #if !os(macOS)
+        // The sound is this app's before Apple Music asks for it. The Apple TV never set this; a Mediaworks video on the iPhone does.
+        try? AVAudioSession.sharedInstance().setCategory(.playback)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        #endif
+        pausedItself = nil
         queue(player)
         do {
             try await player.prepareToPlay()
@@ -151,6 +166,8 @@ final class AppleMusicPlayback {
             playingName = name
             isPlaying = true
             lastEntry = nil
+            startedAt = .now
+            quietChecks = 0
             fullScreen = true
             keepWatching()
         } catch {
@@ -160,6 +177,8 @@ final class AppleMusicPlayback {
     }
 
     func togglePlay() {
+        startedAt = .distantPast        // from here on a pause is yours
+        pausedItself = nil
         if isPlaying { player.pause(); isPlaying = false }
         else { Task { try? await player.play(); isPlaying = true } }
     }
@@ -189,8 +208,26 @@ final class AppleMusicPlayback {
         }
     }
 
+    /// Three checks in a row without sound, in the first 15 seconds, is a pause nobody asked for.
+    private func noticePause() {
+        if isPlaying { quietChecks = 0; pausedItself = nil; return }
+        let after = Date.now.timeIntervalSince(startedAt)
+        guard after < 15, pausedItself == nil else { return }
+        quietChecks += 1
+        guard quietChecks >= 3 else { return }
+        pausedItself = "Apple Music paused right after it started. Press Play to try again."
+        #if !os(macOS)
+        let session = AVAudioSession.sharedInstance()
+        let out = session.currentRoute.outputs.map(\.portName).joined(separator: ", ")
+        PlaybackLogSender.send(file: "Apple Music: \(playingName ?? "?")", at: player.playbackTime,
+                               text: "Paused by itself \(Int(after)) s after it started. State \(player.state.playbackStatus), song \(player.queue.currentEntry?.title ?? "none"), "
+                                   + "other sound \(session.isOtherAudioPlaying ? "yes" : "no"), output \(out.isEmpty ? "none" : out)")
+        #endif
+    }
+
     private func check() {
         isPlaying = player.state.playbackStatus == .playing
+        noticePause()
         guard let entry = player.queue.currentEntry, entry.id != lastEntry else { return }
         lastEntry = entry.id
         songTitle = entry.title
@@ -355,6 +392,9 @@ struct AppleMusicScreen: View {
                     if let artist = music.songArtist { Text(artist).font(.lyceumHeadline) }
                 }
                 if let name = music.playingName { Text(name).font(.lyceumBody).opacity(0.8) }
+                if let words = music.pausedItself {
+                    Label(words, systemImage: "exclamationmark.triangle.fill").font(.lyceumBody).accessibilityIdentifier("pausedItself")
+                }
                 // REM  HIS WORD 11-15 "yes fix the buttons": on an iPhone the four labels broke mid-word ("Pau se", "Ne xt",
                 // REM  "Sto p" — his TestFlight screenshot, build 297). Labels never wrap now, and a narrow iPhone gets
                 // REM  two rows of two. Not ViewThatFits — see the Commander toolbar note (it builds both rows).

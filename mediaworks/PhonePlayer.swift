@@ -93,6 +93,8 @@ final class PhonePlayer {
     // REM  THIS DEVICE'S COPY FIRST, OTHERWISE STREAMED FROM THE MAC (platforms 002c, N05).
     private func load() {
         guard let path = current else { return }
+        loading += 1
+        let mine = loading
         keeper.leave()
         AppleMusicPlayback.shared.yield()
         // REM  E-012.1 — a song gets a screensaver behind it; a video plays alone.
@@ -107,7 +109,9 @@ final class PhonePlayer {
             start(local, path)
         } else {
             Task {
-                if let url = await MacLibrary.playURL(path) { start(url, path) }   // E-013
+                let found = await MacLibrary.playURL(path)   // E-013
+                guard mine == loading else { return }        // stopped, or another one was picked (line 037, as on the Apple TV)
+                if let url = found { start(url, path) }
                 else { problem = "Your Mac is out of reach, and this file has no copy on this device."; stop() }
             }
         }
@@ -189,7 +193,10 @@ final class PhonePlayer {
         }
     }
 
+    @ObservationIgnored private var loading = 0
+
     func stop() {
+        loading += 1
         keeper.leave()
         player.pause()
         player.seek(to: .zero)

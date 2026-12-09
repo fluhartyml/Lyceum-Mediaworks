@@ -896,9 +896,15 @@ final class mediaworksUITests: XCTestCase {
             }
             return pixels
         }
+        // REM  Up to 12 seconds, not 2: the test movie's moving line is below this strip part of the time, and a playing video
+        // REM  looked stopped (2026-12-08). A paused one has to hold still for all 12.
         func moves() -> Bool {
-            let before = top(); sleep(2)
-            return zip(before, top()).filter { abs(Int($0) - Int($1)) > 12 }.count > 8
+            let before = top()
+            for _ in 0..<6 {
+                sleep(2)
+                if zip(before, top()).filter({ abs(Int($0) - Int($1)) > 12 }).count > 8 { return true }
+            }
+            return false
         }
         func stats() -> Bool { app.staticTexts["hold ▼ to hide"].exists }
         snap("1 Playing", app)
