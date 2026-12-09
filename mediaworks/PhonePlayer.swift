@@ -329,7 +329,8 @@ private struct TheaterPage: View {
                 }
             }
         } else {
-            phoneTheater
+            // Line 023: it scrolls when large text does not fit.
+            ViewThatFits(in: .vertical) { phoneTheater; ScrollView { phoneTheater } }
         }
     }
 

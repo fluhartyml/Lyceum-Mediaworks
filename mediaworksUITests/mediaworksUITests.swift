@@ -389,6 +389,42 @@ final class mediaworksUITests: XCTestCase {
     }
     #endif
 
+    // REM  TEXT SIZE (line 023): every tab, top to bottom, at the standard text size and at a very large one. The pictures are the check.
+    #if os(iOS)
+    @MainActor
+    func testEveryTabAtTwoTextSizes() throws {
+        for (name, size) in [("Standard", "UICTContentSizeCategoryL"), ("Huge", "UICTContentSizeCategoryAccessibilityXL")] {
+            let app = XCUIApplication()
+            app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "mac", "-UIPreferredContentSizeCategoryName", size]
+            app.launch()
+            XCTAssertTrue(app.buttons["Library"].firstMatch.waitForExistence(timeout: 30), "No tabs")
+            sleep(3)
+            let tabs = app.tabBars.firstMatch.exists ? app.tabBars.firstMatch.buttons.allElementsBoundByIndex.map(\.label) : ["Media", "Library", "Subscriptions", "Theater", "Apple Music"]
+            for tab in tabs {
+                let button = app.buttons[tab].firstMatch
+                guard button.exists, button.isHittable else { print("TAB not reachable:", tab); continue }
+                button.tap(); sleep(2)
+                snap("\(name) \(tab) 1", app)
+                for n in 2...3 { app.swipeUp(); sleep(1); snap("\(name) \(tab) \(n)", app) }
+            }
+            // A day, a folder, a file's card, and Settings.
+            func open(_ words: String, _ picture: String) {
+                let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND elementType IN {9, 48, 75}", words)).firstMatch
+                for _ in 0..<4 where !(row.exists && row.isHittable) { app.swipeUp(); sleep(1) }
+                guard row.exists, row.isHittable else { print("ROW not found:", words); return }
+                row.tap(); sleep(2); snap("\(name) \(picture)", app)
+            }
+            app.buttons["Subscriptions"].firstMatch.tap(); sleep(1); open("Tuesday", "x1 Day")
+            app.buttons["Library"].firstMatch.tap(); sleep(1); open("New Videos", "x2 Folder"); open("Channel", "x3 Files"); open("Boats", "x4 Card")
+            app.swipeUp(); sleep(1); snap("\(name) x5 Card lower", app)
+            app.buttons["Media"].firstMatch.tap(); sleep(1)
+            let gear = app.buttons["Settings"].firstMatch
+            if gear.exists { gear.tap(); sleep(2); for n in 1...6 { snap("\(name) x6 Settings \(n)", app); app.swipeUp(); sleep(1) } } else { print("ROW not found: Settings") }
+            app.terminate()
+        }
+    }
+    #endif
+
     // REM  PODCASTS IN SUBSCRIPTIONS (line 004, PodcastsView.swift): find a show by name, add it, remove one. The search is Apple's real
     // REM  directory, so this needs the internet; the library is the made-up "Test Mac", so nothing is downloaded.
     #if os(iOS)

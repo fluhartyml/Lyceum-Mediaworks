@@ -18,6 +18,14 @@ extension Font {
     static let lyceumDetail = Font.system(size: 36)
     static let lyceumHeadline = Font.system(size: 44, weight: .semibold)
     static let lyceumTitle = Font.system(size: 60, weight: .semibold)
+    #elseif os(iOS)
+    // REM  TEXT FOLLOWS THE TEXT SIZE SET ON THE DEVICE (line 023). His rule of 2026-11-21: Apple's guidelines win, 18 pt is the
+    // REM  starting size, and the user's setting wins. These are Apple's text styles, so they grow and shrink by themselves;
+    // REM  at the standard setting they are the same 18, 20 and 28 points as before. Body is 17 in Apple's table, so it is scaled.
+    static let lyceumBody = Font.body.scaled(by: 18.0 / 17.0)
+    static let lyceumDetail = Font.body.scaled(by: 18.0 / 17.0)
+    static let lyceumHeadline = Font.title3.weight(.semibold)
+    static let lyceumTitle = Font.title.weight(.semibold)
     #else
     /// Ordinary text — the minimum size anywhere in the app.
     static let lyceumBody = Font.system(size: 18)
@@ -31,6 +39,15 @@ extension Font {
     /// Large titles (empty states, About).
     static let lyceumTitle = Font.system(size: 28, weight: .semibold)
     #endif
+}
+
+/// A row's name and what goes beside it: side by side, or one under the other at the accessibility text sizes (line 023).
+struct TextSizeRow<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var size
+    @ViewBuilder var content: Content
+    var body: some View {
+        if size.isAccessibilitySize { VStack(alignment: .leading, spacing: 8) { content } } else { HStack { content } }
+    }
 }
 
 extension View {

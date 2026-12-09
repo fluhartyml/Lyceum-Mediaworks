@@ -415,11 +415,53 @@ final class MacLibrary {
 
 // MARK: - Browsing the copy
 
+/// Where the library came from, the sync counts and this build: the foot of Lyceum Media and Lyceum Library.
+private struct LibraryFoot: View {
+    let snapshot: LibrarySnapshot
+    let library: MacLibrary
+
+    var body: some View {
+        // REM  ONE THING PER LINE — his layout, 2026-10-17, after "the status / feedback to user is disorganized
+        // REM  and doesnt look good": "from homelab b, build ca7b105, oct 17 2026 10:18, 69/2280 on this device
+        // REM  2206 left to synch, 8.62 gb copied 218.42 gb total, 418.16gb free, dadasda.mp4, build 199".
+        VStack(spacing: 2) {
+            Text("From \(snapshot.macName)")
+            let server = MacLibraryView.serverBuild(snapshot)
+            // REM  THE SAME BUILD IS SAID ONCE (050) — his screenshot 2026-12-08 had "Build 312 · 61189e4" twice: the server's
+            // REM  line and this device's. The server's line shows only when the two differ.
+            if !server.isEmpty, server != " · build \(BuildStamp.number) · \(BuildStamp.commit)" { Text(server.replacingOccurrences(of: " · build ", with: "Build ")).monospacedDigit() }
+            Text(snapshot.made.formatted(date: .abbreviated, time: .shortened)
+                 + (library.fromCloud ? " · from iCloud" : library.heard == nil ? " · saved copy" : ""))
+            if !library.pending.isEmpty {
+                Text("\(library.pending.count) change\(library.pending.count == 1 ? "" : "s") waiting for your Mac")
+            }
+            if let progress = library.sync.progress {
+                // REM  HIS COMMAS ARE THE LINE BREAKS — "i used a comma to indicate a line feed".
+                Group {
+                    Text("\(progress.onDevice.formatted()) / \(progress.total.formatted()) on this device · \(progress.left.formatted()) left to sync")
+                    Text("\(MacLibraryView.size(progress.copiedBytes)) copied · \(MacLibraryView.size(progress.totalBytes)) total")
+                    Text("\(MacLibraryView.size(progress.freeBytes)) free")
+                }
+                .monospacedDigit()
+            }
+            if !library.sync.status.isEmpty {
+                Text(library.sync.status).lineLimit(3)
+            }
+            // REM  THE BUILD NUMBER ON EVERY SCREEN — his rule (BUILD-NUMBER-STANDARD), caught 2026-10-10 12:59 on
+            // REM  the iPhone: "it doesnt show the build number". It was only on the waiting-for-your-Mac screen.
+            Text("Build \(BuildStamp.number) · \(BuildStamp.commit)").monospacedDigit()
+        }
+        .font(.lyceumDetail)
+        .foregroundStyle(.secondary)
+    }
+}
+
 /// The Library on iPhone and iPad: the Mac's folders and files, read from the cache.
 struct MacLibraryView: View {
     let library: MacLibrary
     /// The iPhone's Lyceum Media page: only what is on this device, for playing (PhonePlayer.swift, the four pages).
     var mediaOnly = false
+    @Environment(\.dynamicTypeSize) private var textSize
     /// The server-down bar was pressed: its details are on show.
     @State private var showingDown = false
 
@@ -496,41 +538,13 @@ struct MacLibraryView: View {
                         }
                     }
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        // REM  ONE THING PER LINE — his layout, 2026-10-17, after "the status / feedback to user is disorganized
-                        // REM  and doesnt look good": "from homelab b, build ca7b105, oct 17 2026 10:18, 69/2280 on this device
-                        // REM  2206 left to synch, 8.62 gb copied 218.42 gb total, 418.16gb free, dadasda.mp4, build 199".
-                        VStack(spacing: 2) {
-                            Text("From \(snapshot.macName)")
-                            let server = Self.serverBuild(snapshot)
-                            // REM  THE SAME BUILD IS SAID ONCE (050) — his screenshot 2026-12-08 had "Build 312 · 61189e4" twice: the server's
-                            // REM  line and this device's. The server's line shows only when the two differ.
-                            if !server.isEmpty, server != " · build \(BuildStamp.number) · \(BuildStamp.commit)" { Text(server.replacingOccurrences(of: " · build ", with: "Build ")).monospacedDigit() }
-                            Text(snapshot.made.formatted(date: .abbreviated, time: .shortened)
-                                 + (library.fromCloud ? " · from iCloud" : library.heard == nil ? " · saved copy" : ""))
-                            if !library.pending.isEmpty {
-                                Text("\(library.pending.count) change\(library.pending.count == 1 ? "" : "s") waiting for your Mac")
-                            }
-                            if let progress = library.sync.progress {
-                                // REM  HIS COMMAS ARE THE LINE BREAKS — "i used a comma to indicate a line feed".
-                                Group {
-                                    Text("\(progress.onDevice.formatted()) / \(progress.total.formatted()) on this device · \(progress.left.formatted()) left to sync")
-                                    Text("\(Self.size(progress.copiedBytes)) copied · \(Self.size(progress.totalBytes)) total")
-                                    Text("\(Self.size(progress.freeBytes)) free")
-                                }
-                                .monospacedDigit()
-                            }
-                            if !library.sync.status.isEmpty {
-                                Text(library.sync.status).lineLimit(3)
-                            }
-                            // REM  THE BUILD NUMBER ON EVERY SCREEN — his rule (BUILD-NUMBER-STANDARD), caught 2026-10-10 12:59 on
-                            // REM  the iPhone: "it doesnt show the build number". It was only on the waiting-for-your-Mac screen.
-                            Text("Build \(BuildStamp.number) · \(BuildStamp.commit)").monospacedDigit()
+                        // Line 023: at the accessibility text sizes it would cover a third of the screen, so it scrolls with the list.
+                        if !textSize.isAccessibilitySize {
+                            LibraryFoot(snapshot: snapshot, library: library)
+                                .frame(maxWidth: .infinity)
+                                .padding(8)
+                                .background(Self.barMaterial)
                         }
-                        .font(.lyceumDetail)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(8)
-                        .background(Self.barMaterial)
                     }
                     // REM  NO SETTINGS ON THE TOP PAGE — his word, 2026-10-28: "pressing < on the top exits the app, im saying then
                     // REM  dont put settings button on the top". Back on the top page leaves the app (Apple's rule), so Settings
@@ -651,6 +665,7 @@ private struct CachedFolderList: View {
     var isTop = false
     /// Lyceum Media: only this device's copies; no checkboxes, playlists or sync switches (those are Lyceum Library's).
     var mediaOnly = false
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(MacLibrary.self) private var library
 
     #if os(tvOS)
@@ -822,6 +837,9 @@ private struct CachedFolderList: View {
                 }, step: canOrder ? step(file.name, in: shownFiles.map(\.name)) : nil)
             }
             .onMove(perform: canOrder ? { from, to in move(shownFiles.map(\.name), from, to) } : nil)
+            if isTop, textSize.isAccessibilitySize, let snapshot = library.snapshot {
+                Section { LibraryFoot(snapshot: snapshot, library: library) }
+            }
         }
         #if os(iOS)
         .toolbar { if canOrder, shownFolders.count > 1 || shownFiles.count > 1 { ToolbarItem(placement: .topBarTrailing) { EditButton() } } }
@@ -1345,7 +1363,7 @@ struct FileLink: View {
                     library.change(file.isChecked ? .uncheck : .check, path)
                 } label: {
                     Image(systemName: file.isChecked ? "checkmark.square.fill" : "square")
-                        .font(.system(size: 24))
+                        .font(.title2)
                         .foregroundStyle(file.isChecked ? Color.accentColor : .secondary)
                 }
                 .buttonStyle(.borderless)
@@ -1478,7 +1496,11 @@ private struct CachedFileView: View {
             let half = max(0, (space.size.width - 32 - 24) / 2)
             VStack(alignment: .leading, spacing: 16) {
                 Text(file.name)
+                    #if os(iOS)
+                    .font(.largeTitle.bold())                       // 34 pt at the standard text size
+                    #else
                     .font(.system(size: Self.nameMax, weight: .bold))
+                    #endif
                     .lineLimit(3)
                     .minimumScaleFactor(Self.nameMin / Self.nameMax)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1673,7 +1695,7 @@ private struct CachedFileView: View {
                 } else if file.isMedia, let phone {
                     // REM  Plays this device's copy when it has one; otherwise streams from the Mac (N05).
                     let around = library.playable(queue ?? library.snapshot?.siblings(of: current) ?? [current])
-                    HStack(spacing: 12) {
+                    TextSizeRow {
                         Button {
                             stopPreview()
                             phone.play(current, in: around)
@@ -1708,7 +1730,7 @@ private struct CachedFileView: View {
                 if Self.isPad, file.isMedia {
                     // REM  THE iPAD EDITS (platforms 003a / 003b): tags and the Web Metadata Scraper, sent to the Mac to write;
                     // REM  delete goes to the 30-day Trash only — "only the mac can instantly delete."
-                    HStack(spacing: 12) {
+                    TextSizeRow {
                         Button { editing = true } label: { Label("Edit Tags…", systemImage: "tag") }
                         Button { scraping = true } label: { Label("Web Metadata Scraper…", systemImage: "globe") }
                         Button(role: .destructive) { askOrTrash() } label: { Label("Move to Trash", systemImage: "trash") }

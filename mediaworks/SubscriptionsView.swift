@@ -103,9 +103,9 @@ struct SubscriptionsList: View {
                         NavigationLink {
                             SubscriptionDayList(name: day.name).tvFooter()
                         } label: {
-                            HStack {
+                            TextSizeRow {
                                 Label(day.title, systemImage: "calendar")
-                                Spacer()
+                                Spacer(minLength: 0)
                                 UnwatchedCount(count: PlayedMarks.shared.unwatched(day.paths))
                             }
                         }

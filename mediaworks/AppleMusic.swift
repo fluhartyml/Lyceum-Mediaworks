@@ -260,7 +260,7 @@ struct AppleMusicView: View {
                         stationButton(mine, label: "Your Station")
                     }
                     ForEach(music.recentStations, id: \.id) { stationButton($0) }
-                    HStack {
+                    TextSizeRow {
                         TextField("Find a station, like Jazz or New Age", text: $term)
                             .onSubmit { Task { await music.search(term) } }
                         Button("Find", systemImage: "magnifyingglass") { Task { await music.search(term) } }
