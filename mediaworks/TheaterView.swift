@@ -91,6 +91,7 @@ struct TheaterView: View {
         }
         .onDisappear {
             keeper?.leave(); player?.pause()
+            SystemNowPlaying.shared.clear(player)
             #if os(macOS)
             saver.stop()
             #endif
@@ -167,6 +168,15 @@ struct TheaterView: View {
         let newKeeper = PositionKeeper(newPlayer)
         keeper = newKeeper
         player = newPlayer
+        // 025: Control Center's title and buttons.
+        if let url = library.nowPlaying {
+            func step(_ way: Int) -> (() -> Void)? {
+                guard library.theaterNeighbor(way) != nil else { return nil }
+                return { [library] in if let other = library.theaterNeighbor(way) { library.nowPlaying = other } }
+            }
+            SystemNowPlaying.shared.show(newPlayer, title: url.deletingPathExtension().lastPathComponent, artist: nil, picture: nil, isSong: isAudio(url),
+                                         controls: .init(play: { newPlayer.play() }, pause: { newPlayer.pause() }, next: step(1), previous: step(-1)))
+        }
         Task {
             if let item = newPlayer.currentItem {
                 await newKeeper.resume(key, for: item)

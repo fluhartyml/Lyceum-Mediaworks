@@ -35,12 +35,19 @@ final class MiniPlayer {
     }
 
     /// What is loaded in the player.
-    private(set) var current: URL?
+    private(set) var current: URL? {
+        didSet {
+            guard current != oldValue else { return }
+            if current == nil { SystemNowPlaying.shared.clear(player) } else if isPlaying { tellSystem() }
+        }
+    }
     private(set) var currentSource: Source?
     /// What the user highlighted most recently — plays when Play is pressed.
     private(set) var cued: URL?
     private(set) var cuedSource: Source?
-    private(set) var isPlaying = false
+    private(set) var isPlaying = false {
+        didSet { if isPlaying, !oldValue { tellSystem() } }
+    }
     private(set) var elapsed: Double = 0
     private(set) var duration: Double = 0
     /// True once the loaded item has actually played — before that there is no frame to show.
@@ -130,6 +137,16 @@ final class MiniPlayer {
         guard current != nil else { return }
         player.play()
         isPlaying = true
+    }
+
+    /// Control Center's title and buttons (025, SystemNowPlaying.swift). Only for what plays: a cued file is not announced.
+    private func tellSystem() {
+        guard let current else { return }
+        SystemNowPlaying.shared.show(player, title: current.deletingPathExtension().lastPathComponent, artist: nil, picture: nil, isSong: !currentIsVideo,
+                                     controls: .init(play: { [weak self] in if self?.isPlaying == false { self?.playPause() } },
+                                                     pause: { [weak self] in if self?.isPlaying == true { self?.playPause() } },
+                                                     next: { [weak self] in self?.next() },
+                                                     previous: { [weak self] in self?.seek(to: 0) }))
     }
 
     func seek(to seconds: Double) {

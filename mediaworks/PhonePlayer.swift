@@ -197,7 +197,7 @@ final class PhonePlayer {
         isStarting = false
         isPlaying = false
         fullScreen = false
-        SystemNowPlaying.shared.clear()
+        SystemNowPlaying.shared.clear(player)
     }
 }
 
