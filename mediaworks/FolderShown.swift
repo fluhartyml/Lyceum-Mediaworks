@@ -53,6 +53,20 @@ nonisolated enum FolderVisibility {
         return folder
     }
 
+    // REM  LINE 054 — his note 2026-12-10 07:43: "Is there a filter so it doesn’t like incompatible files." Locked: on iPhone, iPad and
+    // REM  Apple TV, Library lists only video and audio; the Mac still shows every file. A folder holding only such files goes too;
+    // REM  a folder with nothing in it at all stays, so a New Folder made on the phone is there to move things into.
+    /// The listing with only video and audio files.
+    static func onlyPlayable(_ folder: CachedFolder) -> CachedFolder {
+        var folder = folder
+        folder.files = folder.files.filter(\.isMedia)
+        folder.folders = folder.folders.compactMap { sub in
+            let kept = onlyPlayable(sub)
+            return kept.files.isEmpty && kept.folders.isEmpty && sub.fileCount > 0 ? nil : kept
+        }
+        return folder
+    }
+
     /// Settings after a folder was renamed or moved: its own and those inside it follow it.
     static func folderMoved(_ all: [String: FolderShown], from old: String, to new: String) -> [String: FolderShown] {
         var out = all
@@ -65,12 +79,14 @@ nonisolated enum FolderVisibility {
 }
 
 nonisolated extension LibrarySnapshot {
-    /// What iPhone, iPad and Apple TV show: the folders turned off left out, and their files out of every list.
+    /// What iPhone, iPad and Apple TV show: the folders turned off left out, and their files out of every list (line 049);
+    /// only video and audio, so nothing that can't play is listed (line 054).
     func forOtherDevices() -> LibrarySnapshot {
-        let hidden = FolderVisibility.hidden(shown)
-        guard !hidden.isEmpty else { return self }
         var copy = self
-        copy.root = FolderVisibility.pruned(root, hidden: hidden)
+        copy.root = FolderVisibility.onlyPlayable(root)
+        let hidden = FolderVisibility.hidden(shown)
+        guard !hidden.isEmpty else { return copy }
+        copy.root = FolderVisibility.pruned(copy.root, hidden: hidden)
         copy.playlists = playlists?.mapValues { $0.filter { !FolderVisibility.isHidden($0, in: hidden) } }
         if var feed = subscriptions {
             feed.days = feed.days.compactMap { day in
