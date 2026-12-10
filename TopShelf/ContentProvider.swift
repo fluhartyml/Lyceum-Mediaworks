@@ -20,6 +20,7 @@ struct ShelfItem: Codable {
     var seconds: Double
     var length: Double?
     var image: String?
+    var kind: String?
 }
 
 /// The New Today row and its day (TopShelfToday in TopShelfFeed.swift).
@@ -54,7 +55,13 @@ final class ContentProvider: TVTopShelfContentProvider {
         let items = feed.map { entry -> TVTopShelfSectionedItem in
             let item = TVTopShelfSectionedItem(identifier: entry.path)
             item.title = entry.title
-            item.imageShape = .hdtv
+            // REM  HIS WORD 2026-12-10: posters for movies and shows, square for music videos, 16:9 for the rest. Apple's
+            // REM  Top Shelf page: a row with mixed shapes scales every tile to the tallest one's height.
+            switch entry.kind {
+            case "Movie", "TV Show": item.imageShape = .poster
+            case "Music Video": item.imageShape = .square
+            default: item.imageShape = .hdtv
+            }
             if let name = entry.image {
                 let picture = folder.appendingPathComponent(name)
                 item.setImageURL(picture, for: .screenScale1x)

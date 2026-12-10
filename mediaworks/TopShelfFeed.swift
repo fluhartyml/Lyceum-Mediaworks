@@ -35,6 +35,8 @@ nonisolated struct TopShelfItem: Codable, Sendable, Equatable {
     var length: Double?
     /// The picture's file name in the shared folder, if one was saved.
     var image: String?
+    /// "Movie", "TV Show", "Music Video" or nil — picks the tile's shape on the shelf (poster, poster, square; else 16:9).
+    var kind: String? = nil
 }
 
 /// The New Today row, and the day it is for ("2026 12 08").
@@ -73,7 +75,8 @@ enum TopShelfFeed {
               let day = feed.days.first(where: { $0.date.map { Calendar.current.isDate($0, inSameDayAs: now) } ?? false }) else { return nil }
         let items = feed.paths(day, newestFirst: newestFirst).compactMap { path -> TopShelfItem? in
             guard let file = snapshot.file(at: path), file.isVideo, file.isChecked, isNew(path) else { return nil }
-            return TopShelfItem(path: path, title: snapshot.shelfTitle(file), seconds: 0, length: file.info?.length, image: nil)
+            return TopShelfItem(path: path, title: snapshot.shelfTitle(file), seconds: 0, length: file.info?.length, image: nil,
+                                kind: snapshot.shelfKind(file))
         }
         return items.isEmpty ? nil : TopShelfToday(day: day.name, items: Array(items.prefix(count)))
     }
@@ -118,7 +121,7 @@ enum TopShelfFeed {
         for path in ContinueWatching.shared.paths(in: snapshot).prefix(count) {
             guard let file = snapshot.file(at: path) else { continue }
             items.append(TopShelfItem(path: path, title: snapshot.shelfTitle(file), seconds: PlayPositions.shared.local(path),
-                                      length: file.info?.length, image: await picture(path)))
+                                      length: file.info?.length, image: await picture(path), kind: snapshot.shelfKind(file)))
         }
         var today = newToday(snapshot)
         if var row = today {
@@ -170,4 +173,14 @@ enum TopShelfFeed {
 
 nonisolated extension LibrarySnapshot {
     fileprivate func shelfTitle(_ file: CachedFile) -> String { file.info?.title ?? (file.name as NSString).deletingPathExtension }
+
+    // REM  HIS WORD 2026-12-10 08:3x: "use posters for movies and shows, square for music videos". The file's own Media Kind
+    // REM  tag decides; a show is also known by its Show/Season/Episode tags (the same test LibraryFromMac uses). Anything
+    // REM  else — home video, subscriptions, untagged — keeps the 16:9 frame.
+    fileprivate func shelfKind(_ file: CachedFile) -> String? {
+        let info = file.info
+        if info?.mediaKind == "Movie" || info?.mediaKind == "Music Video" { return info?.mediaKind }
+        if info?.mediaKind == "TV Show" || info?.show != nil || info?.season != nil || info?.episode != nil { return "TV Show" }
+        return nil
+    }
 }
