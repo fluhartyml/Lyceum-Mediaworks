@@ -551,8 +551,21 @@ nonisolated extension LibrarySnapshot {
                 }
             }
         case .trash:
-            copy.root = Self.removingFile(copy.root, path.split(separator: "/").map(String.init))
-            copy.subscriptions = copy.subscriptions?.removing(path)
+            if copy.file(at: path) == nil, copy.folder(at: path) != nil {
+                // Line 052: a whole folder, and every Subscriptions video inside it.
+                copy.root = Self.removingFolder(copy.root, path.split(separator: "/").map(String.init))
+                if var feed = copy.subscriptions {
+                    feed.days = feed.days.compactMap { day in
+                        var day = day
+                        day.paths.removeAll { $0.hasPrefix(path + "/") }
+                        return day.paths.isEmpty ? nil : day
+                    }
+                    copy.subscriptions = feed
+                }
+            } else {
+                copy.root = Self.removingFile(copy.root, path.split(separator: "/").map(String.init))
+                copy.subscriptions = copy.subscriptions?.removing(path)
+            }
         case .moveItem:
             // Shown moved at once on the device; the Mac's next listing confirms it (or puts it back if the move failed).
             guard let destination = request.newName, !destination.isEmpty else { return copy }

@@ -946,6 +946,10 @@ private struct CachedFolderList: View {
                     // REM  up or down". The Mac moves it whole (LibraryCatalog.moveInLyceum). In Lyceum Library only: Lyceum Media shows
                     // REM  only part of a folder.
                     if !mediaOnly { Button("Move to Folder…") { movingFolder = join(sub.name) } }
+                    // REM  LINE 052 — his note 2026-12-10 07:36: "Long pressed from ios and cand delete or bove folder." Choosing Move to
+                    // REM  Trash IS the one ask, as for a file (his 2026-12-09 "redundand are you sure"); the whole folder waits 30 days
+                    // REM  in the Lyceum Trash. Lyceum Library only, like Move: Lyceum Media shows only part of a folder.
+                    if !mediaOnly { Button("Move to Trash", role: .destructive) { library.send(CacheRequest(op: .trash, path: join(sub.name))) } }
                 }
             }
             .onMove(perform: canOrder ? { from, to in move(shownFolders.map(\.name), from, to) } : nil)

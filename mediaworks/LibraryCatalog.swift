@@ -1542,6 +1542,17 @@ extension LibraryCatalog {
         func answer() { connection.send(content: Framing.frame(answerPayload), completion: .contentProcessed { _ in connection.cancel() }) }
         switch request.op {
         case .check, .uncheck, .thumbsUp, .thumbsDown, .unthumb, .setTags, .trash:
+            // REM  LINE 052 — A FOLDER TO THE TRASH goes to every server holding part of it (a folder can have a half on each).
+            // REM  This Mac trashes its own part, if it has one, and answers; a server that refuses is in the device's next answer.
+            if request.op == .trash, snapshot?.file(at: path) == nil, snapshot?.folder(at: path) != nil {
+                let holders = partner.slices.filter { $0.name != partner.me && $0.snapshot.folder(at: path) != nil }.map(\.name)
+                guard !holders.isEmpty else { return false }
+                Task {
+                    for holder in holders { noteRefusal(of: request, from: holder, await partner.ask(request, to: holder)) }
+                    await partner.refresh()
+                }
+                return false
+            }
             guard isPartnerFile else { return false }
             // Shown at once in the answer; the partner's own copy follows from its answer.
             if let current = snapshot { snapshot = current.applying(request) }
