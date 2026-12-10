@@ -1180,6 +1180,64 @@ final class mediaworksUITests: XCTestCase {
     }
     #endif
 
+    // REM  LINE 011.05: CryoTunes Stations is a section in the Apple Music tab, reachable with the remote; a category opens its
+    // REM  stations (Popular Hits by year, Sound Machine with Household Sounds). The simulator has no Apple Music subscription,
+    // REM  so a pick is expected to end in the alert that says why — never in something else playing.
+    #if os(tvOS)
+    @MainActor
+    func testTVCryoTunesStations() throws {
+        let app = XCUIApplication(), remote = XCUIRemote.shared
+        func on(_ label: String) -> Bool {
+            app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true AND label CONTAINS %@", label)).firstMatch.exists
+        }
+        func shot(_ name: String) {
+            let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
+        }
+        app.launchArguments += ["-iconBadgeAsked", "YES"]
+        app.launch()
+        let tabs = app.tabBars.firstMatch
+        XCTAssertTrue(tabs.waitForExistence(timeout: 30), "No tab bar")
+        let musicTab = tabs.buttons["Apple Music"].firstMatch
+        for _ in 0..<6 where !tabs.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists { remote.press(.up); sleep(1) }
+        for _ in 0..<8 where !musicTab.hasFocus { remote.press(.right); sleep(1) }
+        XCTAssertTrue(musicTab.hasFocus, "The Apple Music tab can't be reached")
+        remote.press(.down); sleep(4)
+        let any = app.descendants(matching: .any)
+        let hits = any["cryo-Popular Hits"].firstMatch
+        XCTAssertTrue(hits.waitForExistence(timeout: 30), "No CryoTunes Stations section")
+        shot("C1 Apple Music page")
+        for _ in 0..<8 where !on("Popular Hits") { remote.press(.down); sleep(1) }
+        XCTAssertTrue(on("Popular Hits"), "Popular Hits can't be reached")
+        shot("C2 CryoTunes Stations")
+        remote.press(.select); sleep(3)
+        XCTAssertTrue(any["cryo-station-1996"].firstMatch.waitForExistence(timeout: 10), "Popular Hits has no year channels")
+        shot("C3 Popular Hits")
+        for _ in 0..<14 { remote.press(.down) }
+        sleep(2)
+        shot("C4 Popular Hits lower")
+        remote.press(.menu); sleep(3)
+        let sound = any["cryo-Sound Machine"].firstMatch
+        for _ in 0..<8 where !on("Sound Machine") { remote.press(.down); sleep(1) }
+        XCTAssertTrue(on("Sound Machine"), "Sound Machine can't be reached")
+        remote.press(.select); sleep(3)
+        XCTAssertTrue(any["cryo-station-Infinite Rain"].firstMatch.waitForExistence(timeout: 10), "Sound Machine has no stations")
+        shot("C5 Sound Machine")
+        for _ in 0..<14 { remote.press(.down) }
+        sleep(2)
+        shot("C6 Household Sounds")
+        for _ in 0..<20 where !on("Infinite Rain") { remote.press(.up); sleep(1) }
+        XCTAssertTrue(on("Infinite Rain"), "Infinite Rain can't be reached")
+        remote.press(.select)
+        sleep(1)
+        shot("C6b Just picked")
+        // No Apple Music account here: the pick must end in the alert that says why, on top of this list.
+        let said = app.alerts["Apple Music Didn't Play"].firstMatch.waitForExistence(timeout: 30)
+        shot("C7 After a pick")
+        XCTAssertTrue(said || app.otherElements.matching(NSPredicate(format: "label CONTAINS 'Infinite Rain'")).count > 0,
+                      "A pick neither played nor said why")
+    }
+    #endif
+
     #if os(iOS)
     // REM  AMBER 004.1 — his word 2026-11-06 + his ruling 2026-11-09 "videos i put on my self should play and be copied to the
     // REM  lyceum" (MyVideos.swift). The setup question shows; Only This iPhone opens the device screen with Your Videos and

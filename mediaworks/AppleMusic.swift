@@ -151,6 +151,10 @@ final class AppleMusicPlayback {
     // REM  by Apple's station ID, else by searching stations, playlists or albums in the order the station names. A year
     // REM  channel plays only a playlist whose name holds its own year (CryoTunes A-180: "2026" never plays for "1996").
     // REM  Sound Machine and Focus repeat, as in CryoTunes. Nothing found → the alert says so; nothing else plays instead.
+    // REM  FOUND IN THE APPLE TV SIMULATOR 2026-12-10 (build 354): a failed pick inside a CryoTunes list said nothing — the alert
+    // REM  hung on the Apple Music page underneath. The list on top now shows the alert and the song screen itself.
+    /// A CryoTunes station list is on screen, on top of the Apple Music page.
+    var cryoListOpen = false
     /// The CryoTunes station being looked up — its row shows a spinner.
     private(set) var startingCryo: MusicStationOption?
 
@@ -342,11 +346,15 @@ struct AppleMusicView: View {
             // The Mac shows the song screen in place of the lists; Back to Lists returns.
             if music.fullScreen, music.playingName != nil { AppleMusicScreen() } else { lists }
             #else
-            lists.fullScreenCover(isPresented: $music.fullScreen) { AppleMusicScreen() }
+            // While a CryoTunes list is pushed on top, that list shows the song screen and the alert (see CryoStationList).
+            lists.fullScreenCover(isPresented: Binding(get: { music.fullScreen && !music.cryoListOpen }, set: { music.fullScreen = $0 })) {
+                AppleMusicScreen()
+            }
             #endif
         }
         .task { await music.open() }
-        .alert("Apple Music Didn't Play", isPresented: Binding(get: { music.playProblem != nil }, set: { if !$0 { music.playProblem = nil } })) {
+        .alert("Apple Music Didn't Play", isPresented: Binding(get: { music.playProblem != nil && !music.cryoListOpen },
+                                                             set: { if !$0 { music.playProblem = nil } })) {
             Button("OK") {}
         } message: {
             Text(music.playProblem ?? "")
