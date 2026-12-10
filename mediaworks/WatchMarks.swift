@@ -75,6 +75,13 @@ final class PlayedMarks {
 
     func unwatched(_ paths: [String]) -> Int { paths.count { !has($0) } }
 
+    /// When each of these was marked watched — only the ones still marked watched (line 047, RemoveWatched.swift).
+    func watchedTimes(_ paths: [String]) -> [String: Date] {
+        var out: [String: Date] = [:]
+        for path in paths { if let mark = marks[path], mark.watched { out[path] = mark.when } }
+        return out
+    }
+
     /// Another device's change, if it is newer. True when it changed something.
     @discardableResult
     func adopt(_ path: String, _ mark: Mark) -> Bool {

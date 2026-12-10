@@ -135,6 +135,7 @@ final class LibraryCatalog {
             await readMissingTags(in: tree, under: root, report: report)
             sortOldThumbsUp()
             await SubscriptionKeeper.shared.tidy(library: store)   // line 020 (KeepSubscriptions.swift)
+            await SubscriptionKeeper.shared.removeWatched(library: store)   // line 047 (RemoveWatched.swift)
             try? await Task.sleep(for: .seconds(300))
         }
     }
