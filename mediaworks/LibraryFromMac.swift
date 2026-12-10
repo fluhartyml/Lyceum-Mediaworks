@@ -282,7 +282,8 @@ final class MacLibrary {
 
     private func take(_ fresh: LibrarySnapshot, _ data: Data, fromCloud: Bool = false) {
         // Changes still waiting stay shown: the second of two quick deletes must not flash back into the list.
-        snapshot = pending.reduce(fresh) { Self.showing($1, in: $0) }
+        // Line 049: the folders turned off for the other devices are left out here (FolderShown.swift).
+        snapshot = pending.reduce(fresh.forOtherDevices()) { Self.showing($1, in: $0) }
         for request in taken {
             guard let id = request.id, let why = fresh.refusals?[id] else { continue }
             taken.removeAll { $0.id == id }

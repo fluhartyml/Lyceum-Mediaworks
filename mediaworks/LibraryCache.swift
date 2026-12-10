@@ -104,6 +104,8 @@ nonisolated struct LibrarySnapshot: Codable, Sendable {
     var subscriptions: SubscriptionFeed?
     /// His own order for folders, by library path (FolderOrder.swift) — `root` is already in it. Nil from a Mac older than 327.
     var orders: [String: FolderOrder]?
+    /// Line 049: folders turned off for iPhone, iPad and Apple TV, by library path (FolderShown.swift). Nil from a Mac older than 358.
+    var shown: [String: FolderShown]?
     /// Line 031: deletes and moves that could not be done, by the request's id, each with why. Added only to the answer a
     /// device gets (LibraryCatalog.answerPayload). Nil when there are none, or from a Mac older than 341.
     var refusals: [String: String]?
@@ -187,8 +189,9 @@ nonisolated struct CacheRequest: Codable, Sendable, Hashable {
     /// `addPodcast` / `removePodcast` (picture = a JSON PodcastShow) — the shows Subscriptions follows (Podcasts.swift).
     /// `setOrder` (path = the folder, picture = a JSON FolderOrder) — his own order for a folder (FolderOrder.swift).
     /// `restartServer` — closes and reopens Mediaworks on this Mac; answered with a RestartReply (RestartServer.swift).
+    /// `setShown` (path = the folder, picture = a JSON FolderShown) — line 049, Show on Other Devices, from a Mac that is not a server.
     /// `marksPatch` (picture = a JSON MarksPatch) — a follower's change to the master's checkmarks and playlists (MasterMarks).
-    enum Op: String, Codable, Sendable { case get, check, uncheck, thumbsUp, thumbsDown, file, setTags, trash, unthumb, renamePlaylist, checkAll, addToPlaylist, removeFromPlaylist, getOwn, takeIn, renameFolder, playlistFromFolder, deletePlaylist, uncheckAll, checkFolder, uncheckFolder, sendCheck, sendIn, sendReplace, marksPatch, importRegister, importList, importHold, renameFile, newFolder, moveItem, setPairing, refreshSubscriptions, addPodcast, removePodcast, setOrder, restartServer }
+    enum Op: String, Codable, Sendable { case get, check, uncheck, thumbsUp, thumbsDown, file, setTags, trash, unthumb, renamePlaylist, checkAll, addToPlaylist, removeFromPlaylist, getOwn, takeIn, renameFolder, playlistFromFolder, deletePlaylist, uncheckAll, checkFolder, uncheckFolder, sendCheck, sendIn, sendReplace, marksPatch, importRegister, importList, importHold, renameFile, newFolder, moveItem, setPairing, refreshSubscriptions, addPodcast, removePodcast, setOrder, restartServer, setShown }
     var op: Op
     /// The file, relative to the library root ("Music Videos/Rock/1990s/Queensryche - Silent Lucidity.mp4").
     var path: String?
@@ -292,7 +295,13 @@ nonisolated enum LibraryCache {
 
     static func load() -> LibrarySnapshot? {
         guard let data = try? Data(contentsOf: fileURL) else { return nil }
-        return try? decoder.decode(LibrarySnapshot.self, from: data)
+        let saved = try? decoder.decode(LibrarySnapshot.self, from: data)
+        #if os(macOS)
+        return saved
+        #else
+        // Line 049: iPhone, iPad and Apple TV leave out the folders turned off for them (FolderShown.swift).
+        return saved?.forOtherDevices()
+        #endif
     }
 
     /// The single Thumbs Up list of builds before 175 — kept only so it can be sorted into the per-kind lists.

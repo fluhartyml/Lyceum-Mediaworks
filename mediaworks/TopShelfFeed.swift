@@ -166,7 +166,7 @@ enum TopShelfFeed {
         guard let data = await MacLibrary.ask(CacheRequest(op: .get)),
               let fresh = try? LibraryCache.decoder.decode(LibrarySnapshot.self, from: data) else { return }
         try? data.write(to: LibraryCache.fileURL, options: .atomic)
-        await refresh(fresh)
+        await refresh(fresh.forOtherDevices())
     }
     #endif
 }

@@ -236,6 +236,7 @@ final class LibraryCatalog {
         own.claimsMaster = LibraryPartner.shared.thisMacIsMaster ? true : nil
         own.subscriptions = SubscriptionKeeper.shared.feed(found.days, library: running)
         own.orders = FolderOrderStore.shared.all
+        own.shown = FolderShownStore.shared.all.isEmpty ? nil : FolderShownStore.shared.all
         ownSnapshot = own
         ownPayload = (try? LibraryCache.encoder.encode(own)) ?? Data()
         republishMerged()
@@ -265,6 +266,9 @@ final class LibraryCatalog {
         let orders = FolderOrderStore.shared.all
         merged.orders = orders
         merged.root = FolderOrders.applied(orders, to: merged.root)
+        // LINE 049 — the folders turned off for the other devices, from every server; each device leaves them out itself.
+        for slice in partner.slices { FolderShownStore.shared.take(slice.snapshot.shown ?? [:]) }
+        merged.shown = FolderShownStore.shared.all.isEmpty ? nil : FolderShownStore.shared.all
         snapshot = merged
         guard let data = try? LibraryCache.encoder.encode(merged) else { return }
         payload = data
@@ -282,6 +286,40 @@ final class LibraryCatalog {
         }
         republishMerged()
         saveToCloudSoon()
+    }
+
+    // MARK: Show on Other Devices (line 049, FolderShown.swift)
+
+    /// The stored settings changed: the other servers and every device get them.
+    private func shownChanged() {
+        if var own = ownSnapshot {
+            own.shown = FolderShownStore.shared.all.isEmpty ? nil : FolderShownStore.shared.all
+            ownSnapshot = own
+            ownPayload = (try? LibraryCache.encoder.encode(own)) ?? Data()
+        }
+        republishMerged()
+        saveToCloudSoon()
+    }
+
+    /// True unless the folder was turned off for iPhone, iPad and Apple TV — this Mac's settings with every server's.
+    func isShownOnDevices(_ path: String) -> Bool {
+        let all = LibraryPartner.shared.slices.reduce(FolderShownStore.shared.all) { FolderVisibility.newest($0, $1.snapshot.shown ?? [:]) }
+        return all[path]?.shown ?? true
+    }
+
+    /// Turned on or off on this Mac. A Mac that is not a server passes it to the servers.
+    func setShownOnDevices(_ path: String, _ shown: Bool) {
+        let setting = FolderShown(shown: shown, changed: .now)
+        guard FolderShownStore.shared.take([path: setting]) else { return }
+        shownChanged()
+        let partner = LibraryPartner.shared
+        guard !partner.thisMacServes else { return }
+        let request = CacheRequest(op: .setShown, path: path, device: Host.current().localizedName ?? "Mac", picture: try? JSONEncoder().encode(setting))
+        Task {
+            for server in partner.servers where await partner.ask(request, to: server) == nil {
+                report("\(server) did not respond, so “\((path as NSString).lastPathComponent)” is not \(shown ? "back on" : "off") the other devices yet")
+            }
+        }
     }
 
     /// The library path of a folder shown in a Mac pane, on the drive or under the Lyceum — nil outside the library.
@@ -380,7 +418,7 @@ final class LibraryCatalog {
     // REM  the marks (Marks.json), puts them in the cache, and every device sees them on its next look. Nothing is deleted.
     private func apply(_ request: CacheRequest) {
         guard let path = request.path, !path.isEmpty,
-              ![.get, .file, .setTags, .trash, .getOwn, .takeIn, .renameFolder, .playlistFromFolder, .sendCheck, .sendIn, .sendReplace, .marksPatch, .importRegister, .importList, .importHold, .renameFile, .newFolder, .moveItem, .refreshSubscriptions, .addPodcast, .removePodcast, .setOrder, .restartServer].contains(request.op) else { return }
+              ![.get, .file, .setTags, .trash, .getOwn, .takeIn, .renameFolder, .playlistFromFolder, .sendCheck, .sendIn, .sendReplace, .marksPatch, .importRegister, .importList, .importHold, .renameFile, .newFolder, .moveItem, .refreshSubscriptions, .addPodcast, .removePodcast, .setOrder, .setShown, .restartServer].contains(request.op) else { return }
         if request.op == .renamePlaylist {
             // REM  A bad or taken name is refused before anything is recorded.
             guard let newName = request.newName?.trimmingCharacters(in: .whitespaces), Self.validName(newName),
@@ -422,7 +460,7 @@ final class LibraryCatalog {
             saveChanges()
         }
         switch request.op {
-        case .get, .file, .setTags, .trash, .getOwn, .takeIn, .renameFolder, .playlistFromFolder, .sendCheck, .sendIn, .sendReplace, .marksPatch, .importRegister, .importList, .importHold, .renameFile, .newFolder, .moveItem, .setPairing, .refreshSubscriptions, .addPodcast, .removePodcast, .setOrder, .restartServer: return
+        case .get, .file, .setTags, .trash, .getOwn, .takeIn, .renameFolder, .playlistFromFolder, .sendCheck, .sendIn, .sendReplace, .marksPatch, .importRegister, .importList, .importHold, .renameFile, .newFolder, .moveItem, .setPairing, .refreshSubscriptions, .addPodcast, .removePodcast, .setOrder, .setShown, .restartServer: return
         case .check: unchecked.remove(path)
         case .uncheck: unchecked.insert(path)
         case .thumbsUp:
@@ -959,6 +997,7 @@ final class LibraryCatalog {
         unchecked = Set(unchecked.map(moved))
         for (name, list) in playlists { playlists[name] = list.map(moved) }
         FolderOrderStore.shared.replace(FolderOrders.folderMoved(FolderOrderStore.shared.all, from: old, to: new))
+        FolderShownStore.shared.replace(FolderVisibility.folderMoved(FolderShownStore.shared.all, from: old, to: new))
         saveMarksAndPublish()
     }
 
@@ -1215,6 +1254,12 @@ final class LibraryCatalog {
                 if let data = request.picture, let pairing = try? JSONDecoder().decode(MusicPairing.self, from: data) {
                     ScreensaverPairing.shared.replace(pairing)
                 }
+                connection.send(content: Framing.frame(payload), completion: .contentProcessed { _ in connection.cancel() })
+                return
+            }
+            if request.op == .setShown {
+                if let path = request.path, let setting = request.picture.flatMap({ try? JSONDecoder().decode(FolderShown.self, from: $0) }),
+                   FolderShownStore.shared.take([path: setting]) { shownChanged() }
                 connection.send(content: Framing.frame(payload), completion: .contentProcessed { _ in connection.cancel() })
                 return
             }

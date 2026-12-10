@@ -205,6 +205,8 @@ struct FileContextMenu: View {
     var makePlaylist: ((URL) -> Void)? = nil
     /// The Mac's Library only: "Move to Folder…" (line 032). Nil where it is not offered.
     var moveToFolder: (() -> Void)? = nil
+    /// The Mac's Library only: "Show on Other Devices" for a folder (line 049). Nil where it is not offered.
+    var shownOnDevices: ((URL) -> Binding<Bool>?)? = nil
     @AppStorage("instantDelete") private var instantDelete = false
 
     var body: some View {
@@ -214,6 +216,10 @@ struct FileContextMenu: View {
             }
             if entry.isFolder, let makePlaylist {
                 Button("Make Playlist from Folder") { makePlaylist(url) }
+            }
+            // REM  LINE 049: Apple's own checkmark menu item (a Toggle), on by default.
+            if entry.isFolder, let shown = shownOnDevices?(url) {
+                Toggle("Show on Other Devices", isOn: shown)
             }
             Button("Rename…") { rename(url) }
             Divider()

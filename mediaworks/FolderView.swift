@@ -198,8 +198,22 @@ struct FolderView: View {
                                 trash(urls)
                             },
                             makePlaylist: makePlaylist,
-                            moveToFolder: moveToFolder(urls))
+                            moveToFolder: moveToFolder(urls),
+                            shownOnDevices: shownOnDevices)
         }
+    }
+
+    /// "Show on Other Devices" (line 049) — offered for a folder inside the library.
+    private var shownOnDevices: ((URL) -> Binding<Bool>?)? {
+        #if os(macOS)
+        return { url in
+            let catalog = LibraryCatalog.shared
+            guard let path = catalog.orderPath(url), !path.isEmpty else { return nil }
+            return Binding(get: { catalog.isShownOnDevices(path) }, set: { catalog.setShownOnDevices(path, $0) })
+        }
+        #else
+        return nil
+        #endif
     }
 
     /// "Move to Folder…" — offered when everything highlighted is a file in the library's listing.

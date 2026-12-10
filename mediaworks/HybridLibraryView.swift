@@ -139,6 +139,9 @@ struct HybridLibraryView: View {
                             .accessibleContextMenu {
                                 Button("Rename Folder…") { newName = node.name; renamingFolder = node.path }
                                 Button("Make Playlist from Folder") { playlistFromFolder(node.path) }
+                                // LINE 049 — the same item as the server's own Library (FolderShown.swift).
+                                Toggle("Show on Other Devices", isOn: Binding(get: { LibraryCatalog.shared.isShownOnDevices(node.path) },
+                                                                             set: { LibraryCatalog.shared.setShownOnDevices(node.path, $0) }))
                             }
                     }
                 }
