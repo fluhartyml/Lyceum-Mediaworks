@@ -96,6 +96,8 @@ struct SettingsView: View {
             IntakeSettingsSection()
             // REM  SUBSCRIPTIONS — the folder another tool fills; his ask 2026-12-07 (Subscriptions.swift).
             SubscriptionsSettingsSection()
+            // REM  YOUTUBE PLAYLISTS — line 055, where each playlist goes (YouTubePlaylists.swift).
+            YouTubePlaylistsSection()
             // REM  SMART TVs (DLNA, 017 / 018) — DLNAServer.swift.
             DLNASettingsSection()
             // REM  MEDIAWORKS MACHINES + THE BUFFER (N16–N20) — MediaworksMachines.swift.
