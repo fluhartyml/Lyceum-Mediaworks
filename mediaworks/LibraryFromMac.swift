@@ -521,6 +521,10 @@ struct MacLibraryView: View {
     let library: MacLibrary
     /// The iPhone's Lyceum Media page: only what is on this device, for playing (PhonePlayer.swift, the four pages).
     var mediaOnly = false
+    /// Line 050: the iPhone's Library tab passes its own, so it can open the page the Apple TV is on (TVPage.swift).
+    var navigation: LibraryNavigation? = nil
+    @State private var ownNavigation = LibraryNavigation()
+    private var nav: LibraryNavigation { navigation ?? ownNavigation }
     @Environment(\.dynamicTypeSize) private var textSize
     /// The server-down bar was pressed: its details are on show.
     @State private var showingDown = false
@@ -556,8 +560,10 @@ struct MacLibraryView: View {
 
     var body: some View {
         if let snapshot = library.snapshot {
-            NavigationStack {
+            // LINE 050 — pages by name (LibraryRoute), so the phone can open the page the TV is on.
+            NavigationStack(path: Binding(get: { nav.route }, set: { nav.route = $0 })) {
                 CachedFolderList(folder: snapshot.root, path: "", isTop: true, mediaOnly: mediaOnly)
+                    .navigationDestination(for: LibraryRoute.self) { destination($0) }
                     #if os(iOS)
                     .settingsGear()
                     #endif
@@ -611,6 +617,22 @@ struct MacLibraryView: View {
                     // REM  and Info are only at the foot of the pages below it, where Back goes back a page.
             }
             .environment(library)
+            #if os(tvOS)
+            .onChange(of: nav.route, initial: true) { TVPageNow.shared.route = nav.route }
+            #endif
+        }
+    }
+
+    @ViewBuilder private func destination(_ route: LibraryRoute) -> some View {
+        switch route {
+        case .recent: RecentlyViewedList().tvFooter()
+        case .playlist(let name): PlaylistList(name: name).tvFooter()
+        case .folder(let path):
+            if let folder = library.snapshot?.folder(at: path) {
+                CachedFolderList(folder: folder, path: path, mediaOnly: mediaOnly).tvFooter()
+            } else {
+                ContentUnavailableView("Folder Not Found", systemImage: "folder", description: Text("It was moved, renamed or turned off for this device."))
+            }
         }
     }
 }
@@ -752,7 +774,36 @@ private struct CachedFolderList: View {
         (library.snapshot?.serverBuild?.split(separator: " ").first.flatMap { Int($0) } ?? 0) >= LibraryCache.folderCheckBuild
     }
 
+    // REM  LINE 050 — on the TV, the row the remote is on is told to the phone (TVPageNow); on the phone, that row is tinted and
+    // REM  scrolled to while Play On is the TV and it is on this page.
     var body: some View {
+        ScrollViewReader { proxy in
+            list
+                #if os(iOS)
+                .onChange(of: tvHighlight, initial: true) {
+                    guard let highlighted = tvHighlight else { return }
+                    withAnimation { proxy.scrollTo((highlighted as NSString).lastPathComponent, anchor: .center) }
+                }
+                #endif
+                #if os(tvOS)
+                .onChange(of: focusedFile) { if let focusedFile { TVPageNow.shared.highlighted = focusedFile } }
+                #endif
+        }
+    }
+
+    #if os(iOS)
+    /// The row the Apple TV's remote is on, when the TV is on this page.
+    private var tvHighlight: String? {
+        let remote = TVRemote.shared
+        guard !mediaOnly, remote.target != nil, let page = remote.state?.page, page.tab == AppModule.library.rawValue,
+              let highlighted = page.highlighted, (highlighted as NSString).deletingLastPathComponent == path else { return nil }
+        return highlighted
+    }
+    #else
+    private var tvHighlight: String? { nil }
+    #endif
+
+    private var list: some View {
         List {
             if !isTop { TVListHeading(title: folder.name) }
             // CONTINUE WATCHING — line 015 (ContinueWatching.swift), at the top of Lyceum Media and Lyceum Library.
@@ -842,9 +893,7 @@ private struct CachedFolderList: View {
             // REM  EVERY PLAYLIST at the top — Thumbs Up first, then by name (platforms PL5).
             // REM  RECENTLY VIEWED first — amber A-040 (RecentlyViewedList below).
             if isTop, !mediaOnly {
-                NavigationLink {
-                    RecentlyViewedList().tvFooter()
-                } label: {
+                NavigationLink(value: LibraryRoute.recent) {
                     Label("Recently Viewed", systemImage: "clock.arrow.circlepath")
                 }
                 .accessibilityIdentifier("recentlyViewed")
@@ -853,9 +902,7 @@ private struct CachedFolderList: View {
             if isTop, !mediaOnly {
                 ForEach(library.playlistNames, id: \.self) { name in
                     let list = library.snapshot?.playlists?[name] ?? []
-                    NavigationLink {
-                        PlaylistList(name: name).tvFooter()
-                    } label: {
+                    NavigationLink(value: LibraryRoute.playlist(name)) {
                         HStack {
                             Label(name, systemImage: LibraryCache.isThumbsUp(name) ? "hand.thumbsup.fill" : LibraryCache.isWatchlist(name) ? "eye" : "music.note.list")
                             Spacer()
@@ -875,9 +922,7 @@ private struct CachedFolderList: View {
                     .accessibilityIdentifier("sortByName")
             }
             ForEach(shownFolders) { sub in
-                NavigationLink {
-                    CachedFolderList(folder: sub, path: join(sub.name), mediaOnly: mediaOnly).tvFooter()
-                } label: {
+                NavigationLink(value: LibraryRoute.folder(join(sub.name))) {
                     HStack {
                         Label(sub.name, systemImage: "folder")
                         Spacer()
@@ -890,6 +935,11 @@ private struct CachedFolderList: View {
                             .foregroundStyle(.secondary).monospacedDigit()
                     }
                 }
+                #if os(tvOS)
+                .focused($focusedFile, equals: join(sub.name))
+                #else
+                .listRowBackground(tvHighlight == join(sub.name) ? Color.accentColor.opacity(0.25) : nil)
+                #endif
                 .accessibleContextMenu {
                     if canOrder, advancedNav { MoveButtons(step: step(sub.name, in: shownFolders.map(\.name))) }
                     // REM  MOVE A FOLDER — his catch 2026-12-09 on the Apple TV: "you cant move a folder, i think all it offers is a move
@@ -904,6 +954,9 @@ private struct CachedFolderList: View {
                     let gone = join(file.name)
                     if let next = neighbor(of: gone) { leaving = (gone, next) }
                 }, step: canOrder && advancedNav ? step(file.name, in: shownFiles.map(\.name)) : nil)
+                #if !os(tvOS)
+                .listRowBackground(tvHighlight == join(file.name) ? Color.accentColor.opacity(0.25) : nil)
+                #endif
             }
             .onMove(perform: canOrder ? { from, to in move(shownFiles.map(\.name), from, to) } : nil)
             if isTop, LibraryFoot.scrolls(textSize), let snapshot = library.snapshot {

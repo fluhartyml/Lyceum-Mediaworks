@@ -73,6 +73,8 @@ struct TVHome: View {
                 }
                 // Apple's lists on the TV put the icon right against the name; this opens a clear gap.
                 .labelIconToTitleSpacing(20)
+                // Line 050: the tab on screen, for a phone that follows this TV (TVPage.swift).
+                .onChange(of: tab, initial: true) { TVPageNow.shared.tab = tab }
                 .modifier(WatchMarksKeeper(feed: library.snapshot?.subscriptions))
             } else {
                 FromYourMacView(checkNow: library.checkNow).tvFooter()
@@ -409,7 +411,7 @@ final class TVTheater {
         return RemoteState(tvName: networkName ?? UIDevice.current.name, path: current, isPlaying: isPlaying,
                            access: RemoteAccess.shared.state(device), elapsed: elapsed, duration: duration,
                            listening: current.map { mode.isListening(to: kind($0)) }, visualizer: saver.visualizer?.title,
-                           screensaver: saver.showing, behindSong: BehindSong.current.rawValue)
+                           screensaver: saver.showing, behindSong: BehindSong.current.rawValue, page: TVPageNow.shared.page)
     }
 
     private func handle(_ command: RemoteCommand) {

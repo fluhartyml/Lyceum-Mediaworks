@@ -61,6 +61,8 @@ nonisolated struct RemoteState: Codable, Sendable, Equatable {
     /// The screensaver video behind the song, relative to the library.
     var screensaver: String?
     var behindSong: String?
+    /// Line 050: the page the TV is on (TVPage.swift). Nil from an Apple TV older than 359.
+    var page: TVPage?
 }
 
 nonisolated enum TVRemoteService {

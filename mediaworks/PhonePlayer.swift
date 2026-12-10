@@ -223,6 +223,8 @@ struct PhoneHome: View {
     @State private var remote = TVRemote.shared
     @Environment(\.scenePhase) private var phase
     @State private var modules = ModuleStore.shared
+    /// Line 050: the Library tab's pages, so it can open the page the Apple TV is on (TVPage.swift).
+    @State private var libraryNav = LibraryNavigation()
     /// iPad: Apple's own record of what was hidden and moved in the tab bar and sidebar.
     @AppStorage("tabCustomization") private var customization: TabViewCustomization
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
@@ -275,6 +277,11 @@ struct PhoneHome: View {
         .environment(library)
         .environment(remote)
         .task { await remote.keepWatching() }
+        // LINE 050 — the TV changed tab or page: this device opens the same one, in its own layout.
+        .onChange(of: remote.state?.page) { old, new in
+            guard remote.target != nil, let new, old?.tab != new.tab || old?.route != new.route else { return }
+            follow(new)
+        }
         .onChange(of: phase) { if phase == .active { remote.wake() } }
         .onChange(of: library.searchPick, initial: true) { openSearchPick() }
         .onChange(of: library.snapshot?.made) { openSearchPick(); openSiriPick() }
@@ -307,10 +314,16 @@ struct PhoneHome: View {
         }
     }
 
+    private func follow(_ page: TVPage) {
+        guard let module = AppModule(rawValue: page.tab), isPad || modules.shown.contains(module) else { return }
+        player.module = module
+        if module == .library { libraryNav.route = page.route }
+    }
+
     @ViewBuilder private func page(_ module: AppModule) -> some View {
         switch module {
         case .media: MacLibraryView(library: library, mediaOnly: true)
-        case .library: MacLibraryView(library: library)
+        case .library: MacLibraryView(library: library, navigation: libraryNav)
         case .subscriptions: NavigationStack { SubscriptionsList().settingsGear() }
         case .theater: NavigationStack { TheaterPage().settingsGear() }
         case .appleMusic: NavigationStack { AppleMusicView().navigationTitle("Apple Music").settingsGear() }
