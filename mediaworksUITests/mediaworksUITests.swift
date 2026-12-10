@@ -197,7 +197,8 @@ final class mediaworksUITests: XCTestCase {
     @MainActor
     func testTVFolderKeepsYourOrder() throws {
         let app = XCUIApplication(), remote = XCUIRemote.shared
-        app.launchArguments += ["-iconBadgeAsked", "YES"]
+        // Move Up / Move Down are in the Advanced Navigation set since 352 (off by default).
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-advancedNavigation", "YES"]
         app.launch()
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 30))
         func focused(_ name: String) -> Bool {
@@ -517,6 +518,35 @@ final class mediaworksUITests: XCTestCase {
         waitForExpectations(timeout: 15)
         sleep(1)
         snap("F2 Restarting", app)
+    }
+    #endif
+
+    // REM  LINE 048: both builds under Restart Server. Read only — the button is never pressed here.
+    #if os(tvOS)
+    @MainActor
+    func testTVRestartShowsBothBuilds() throws {
+        let app = XCUIApplication(), remote = XCUIRemote.shared
+        app.launchArguments += ["-iconBadgeAsked", "YES"]
+        app.launch()
+        let tabs = app.tabBars.firstMatch
+        XCTAssertTrue(tabs.waitForExistence(timeout: 30), "No tab bar")
+        sleep(5)
+        for _ in 0..<6 where !tabs.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists { remote.press(.up) }
+        for _ in 0..<4 { remote.press(.right); sleep(2) }
+        // Restart Server is on the Advanced page (352). Select is pressed only once Advanced itself has the focus, so a stray
+        // press can never pick another Mac on the way down.
+        let advanced = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true AND label CONTAINS 'Advanced'")).firstMatch
+        for _ in 0..<150 where !advanced.exists { remote.press(.down); usleep(500_000) }
+        XCTAssertTrue(advanced.exists, "Advanced can't be reached with the remote")
+        guard advanced.exists else { return }
+        remote.press(.select); sleep(2)
+        let builds = app.staticTexts["restartBuilds"].firstMatch
+        for _ in 0..<60 where !builds.exists { remote.press(.down); usleep(500_000) }
+        XCTAssertTrue(builds.exists, "No build line under Restart Server")
+        for _ in 0..<3 { remote.press(.down); usleep(500_000) }   // bring the line itself up on screen
+        snap("048 Both builds", app)
+        XCTAssertTrue(builds.label.hasPrefix("This Apple TV: Build "), "Reads: \(builds.label)")
+        XCTAssertTrue(builds.label.contains("· Test Mac: Build 327"), "Reads: \(builds.label)")
     }
     #endif
 
