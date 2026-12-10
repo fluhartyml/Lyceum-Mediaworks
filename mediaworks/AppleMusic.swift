@@ -147,6 +147,89 @@ final class AppleMusicPlayback {
     func play(_ station: Station) async { await start(station.name, station.id) { $0.queue = [station] } }
     func play(_ playlist: MusicKit.Playlist) async { await start(playlist.name, playlist.id) { $0.queue = [playlist] } }
 
+    // REM  LINE 011.05 — CryoTunes' stations, found the way CryoTunes finds them (its MusicPlaybackManager.play(station:)):
+    // REM  by Apple's station ID, else by searching stations, playlists or albums in the order the station names. A year
+    // REM  channel plays only a playlist whose name holds its own year (CryoTunes A-180: "2026" never plays for "1996").
+    // REM  Sound Machine and Focus repeat, as in CryoTunes. Nothing found → the alert says so; nothing else plays instead.
+    /// The CryoTunes station being looked up — its row shows a spinner.
+    private(set) var startingCryo: MusicStationOption?
+
+    func play(_ cryo: MusicStationOption) async {
+        guard cryo != .none, startingCryo == nil, starting == nil else { return }
+        startingCryo = cryo
+        defer { startingCryo = nil }
+        do {
+            guard let item = try await Self.find(cryo) else {
+                playProblem = cryo.decade != nil
+                    ? "Apple Music has no \(cryo.rawValue) playlist right now, so nothing is playing."
+                    : "Apple Music couldn't find \(cryo.displayName) right now, so nothing is playing."
+                return
+            }
+            let name = cryo.displayName
+            player.state.repeatMode = cryo.shouldRepeat ? .all : .none
+            switch item {
+            case .station(let station): await start(name, station.id) { $0.queue = [station] }
+            case .playlist(let list): await start(name, list.id) { $0.queue = [list] }
+            case .album(let album): await start(name, album.id) { $0.queue = [album] }
+            }
+        } catch {
+            cannotStream = await Self.streamingProblem()
+            playProblem = cannotStream ?? Self.explain(error, doing: "find \(cryo.displayName)")
+        }
+    }
+
+    private enum CryoItem { case station(Station), playlist(MusicKit.Playlist), album(Album) }
+
+    private static func find(_ cryo: MusicStationOption) async throws -> CryoItem? {
+        if cryo == .personalStation { return try await personalStation().map(CryoItem.station) }
+        let term = cryo.searchTerm
+        if cryo.decade != nil {
+            var request = MusicCatalogSearchRequest(term: term, types: [MusicKit.Playlist.self])
+            request.limit = 25
+            let lists = try await request.response().playlists
+            return lists.first { names(cryo.rawValue, in: $0.name) }.map(CryoItem.playlist)
+        }
+        func station() async throws -> CryoItem? {
+            var request = MusicCatalogSearchRequest(term: term, types: [Station.self])
+            request.limit = 1
+            return try await request.response().stations.first.map(CryoItem.station)
+        }
+        func playlist() async throws -> CryoItem? {
+            var request = MusicCatalogSearchRequest(term: term, types: [MusicKit.Playlist.self])
+            request.limit = 1
+            return try await request.response().playlists.first.map(CryoItem.playlist)
+        }
+        func album() async throws -> CryoItem? {
+            var request = MusicCatalogSearchRequest(term: term, types: [Album.self])
+            request.limit = 1
+            return try await request.response().albums.first.map(CryoItem.album)
+        }
+        switch cryo.searchType {
+        case .stationByID:
+            if let id = cryo.stationID,
+               let found = try await MusicCatalogResourceRequest<Station>(matching: \.id, equalTo: MusicItemID(id)).response().items.first {
+                return .station(found)
+            }
+            return try await station()
+        case .stationFirst: if let found = try await station() { return found }; return try await playlist()
+        case .stationOnly: return try await station()
+        case .playlistFirst: if let found = try await playlist() { return found }; return try await station()
+        case .albumFirst: if let found = try await album() { return found }; return try await playlist()
+        }
+    }
+
+    /// True when `text` holds `year` with no digit right before or after it — "Hits of 1996" yes, "19961" or "2026" no.
+    nonisolated static func names(_ year: String, in text: String) -> Bool {
+        var from = text.startIndex
+        while let hit = text.range(of: year, range: from..<text.endIndex) {
+            let before = hit.lowerBound == text.startIndex ? nil : text[text.index(before: hit.lowerBound)]
+            let after = hit.upperBound == text.endIndex ? nil : text[hit.upperBound]
+            if !(before?.isNumber ?? false), !(after?.isNumber ?? false) { return true }
+            from = text.index(after: hit.lowerBound)
+        }
+        return false
+    }
+
     private func start(_ name: String, _ id: MusicItemID, queue: (ApplicationMusicPlayer) -> Void) async {
         guard starting == nil else { return }
         starting = id
@@ -307,6 +390,7 @@ struct AppleMusicView: View {
                 } header: {
                     Text("Stations").font(.lyceumHeadline)
                 }
+                CryoStationsSection()      // line 011.05
                 Section {
                     if music.playlists.isEmpty, !music.loading {
                         Text("No playlists in this Apple ID's Apple Music library.").foregroundStyle(.secondary)
