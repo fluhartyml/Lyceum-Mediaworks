@@ -65,6 +65,38 @@ final class DeviceSync {
 
     func setFolder(_ path: String, on: Bool) { folderChoices[path] = on }
 
+    // REM  LINE 053 — HIS DESIGN, 2026-12-10 10:12 and 10:15: "if its turned off it should turn all folders off but still be workable
+    // REM  and not greyed out. if you turn one folder on within the folder it turns synch only checked files back on" · "when you
+    // REM  turn sync only checked files again it toggles back on only the folders that were on the last time symc was turned off
+    // REM  i guess persistant sybc toggled folders?" · "its the first time you toggle it on it should automatically turn on all folders".
+    // REM  So a folder's switch shows what really comes to this device (isSyncing), and is never grayed out.
+    /// The folders that were on when sync was last turned off — brought back when it is turned on again. Kept across launches.
+    var parkedFolders: [String: Bool]? = UserDefaults.standard.dictionary(forKey: "deviceSyncFoldersParked") as? [String: Bool] {
+        didSet { UserDefaults.standard.set(parkedFolders, forKey: "deviceSyncFoldersParked") }
+    }
+
+    /// What a folder's switch shows: its files really come to this device.
+    func isSyncing(_ path: String) -> Bool { mode != .off && syncsFolder(path) }
+
+    /// A folder's switch flipped. On while sync is off: Sync Only Checked Media comes on, for this folder alone.
+    func switchFolder(_ path: String, on: Bool) {
+        if on, mode == .off {
+            folderChoices = [:]
+            mode = .manual
+        }
+        folderChoices[path] = on
+    }
+
+    /// Sync turned off: the folders on are kept, then all switched off. Turned on: they come back — the first time, every folder.
+    private func syncTurned(on: Bool, from old: Mode) {
+        if !on, old != .off {
+            parkedFolders = folderChoices
+            folderChoices = [:]
+        } else if on, old == .off {
+            folderChoices = parkedFolders ?? (folderChoices.isEmpty ? ["": true] : folderChoices)
+        }
+    }
+
     // REM  THE TWO SETTINGS TOGGLES — his design, 2026-10-21: "sync everything to this device toggle should be in settings and
     // REM  should turn automatic sync on and under it should be a second toggle that is inverse toggled to manual sync only
     // REM  checked media" · "off if both are toggled off". Each turns the whole library on for this device; the folder
@@ -72,15 +104,18 @@ final class DeviceSync {
     var syncsEverything: Bool {
         get { mode == .automatic }
         set {
-            if newValue { setFolder("", on: true) }
+            let old = mode
             mode = newValue ? .automatic : .off
+            syncTurned(on: newValue, from: old)
+            if newValue { setFolder("", on: true) }
         }
     }
     var syncsCheckedOnly: Bool {
         get { mode == .manual }
         set {
-            if newValue { setFolder("", on: true) }
+            let old = mode
             mode = newValue ? .manual : .off
+            syncTurned(on: newValue, from: old)
         }
     }
 

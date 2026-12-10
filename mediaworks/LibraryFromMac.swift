@@ -841,11 +841,12 @@ private struct CachedFolderList: View {
             // REM  settings". Each folder below the top keeps its own switch here.
             if !mediaOnly, !isTop {
             Section {
+                // LINE 053 — the switch shows what really comes here, and is never grayed out (DeviceSync.switchFolder).
                 Toggle("Sync to This Device", isOn: Binding(
-                    get: { library.sync.syncsFolder(path) },
-                    set: { library.sync.setFolder(path, on: $0); library.syncNow() }))
+                    get: { library.sync.isSyncing(path) },
+                    set: { library.sync.switchFolder(path, on: $0); library.syncNow() }))
                 if library.sync.mode == .off {
-                    Text("Sync is Off — turn on Sync Everything or Sync Only Checked Media in Settings.")
+                    Text("Sync is Off. Turning this on turns on Sync Only Checked Media for this folder.")
                         .foregroundStyle(.secondary)
                 }
             }
