@@ -10,6 +10,12 @@
 // REM  FOLDERS OPEN AND CLOSE — line 033, 2026-12-08. Every folder used to be in one long list, indented by depth. Mac, iPhone and
 // REM  iPad: Apple's folder tree (OutlineGroup); the arrow opens a folder, its name picks it. tvOS has no such tree, so there one
 // REM  folder opens at a time: a folder with folders in it opens, with "Move to" itself first; any other is picked at once.
+// REM  ONE PRESS ON THE APPLE TV — his word 2026-12-09: "i think i had to select the destination twice once to find it and then
+// REM  select it with a button press and then an execute with a button press again". Simple by default (his "simple by default"):
+// REM  every folder in one list, indented under its parent, and one press moves it there. Settings → Advanced → Advanced Navigation
+// REM  brings back the folders that open, now with the folder's own button to move it there and an Open › beside it.
+// REM  A FOLDER MOVES TOO — his catch the same night: "you cant move a folder". A folder is never offered itself or a folder inside
+// REM  it, and the Mac refuses one going inside itself anyway (LibraryCatalog.moveInLyceum).
 // REM  A search still gives a plain list. The file's own folder can't be picked; it shows only when it holds other folders. The server holding the file does the
 // REM  move (CacheRequest .moveItem) and never writes over a file. Nothing moves unless a folder is pressed here.
 //
@@ -25,6 +31,9 @@ struct MoveToFolderSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
     @State private var taken: Taken?
+    #if os(tvOS)
+    @AppStorage(AdvancedNavigation.key) private var advanced = false
+    #endif
 
     private struct Taken { var name: String; var folder: String }
 
@@ -60,6 +69,7 @@ struct MoveToFolderSheet: View {
         func branches(_ folder: CachedFolder, _ prefix: String) -> [Branch] {
             folder.folders.compactMap { child in
                 let path = prefix.isEmpty ? child.name : prefix + "/" + child.name
+                if paths.contains(path) { return nil }
                 let inside = branches(child, path)
                 guard pickable.contains(path) || !inside.isEmpty else { return nil }
                 return Branch(path: path, canPick: pickable.contains(path), children: inside.isEmpty ? nil : inside)
@@ -77,6 +87,8 @@ struct MoveToFolderSheet: View {
         func walk(_ folder: CachedFolder, _ prefix: String, _ depth: Int) {
             for child in folder.folders {
                 let p = prefix.isEmpty ? child.name : prefix + "/" + child.name
+                // A folder being moved can't go into itself or anything inside it.
+                if paths.contains(p) { continue }
                 if p != here { out.append(Choice(path: p, depth: depth)) }
                 walk(child, p, depth + 1)
             }
@@ -85,20 +97,26 @@ struct MoveToFolderSheet: View {
         return out
     }
 
-    /// Whether the folder already has a file with this name — the server would refuse the move.
+    /// Whether the folder already has a file or folder with this name — the server would refuse the move.
     nonisolated static func isTaken(_ name: String, in folder: String, of root: CachedFolder?) -> Bool {
         var here = root
         for part in folder.split(separator: "/").map(String.init) { here = here?.folders.first { $0.name == part } }
-        return here?.files.contains { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame } ?? false
+        let same: (String) -> Bool = { $0.localizedCaseInsensitiveCompare(name) == .orderedSame }
+        return (here?.files.contains { same($0.name) } ?? false) || (here?.folders.contains { same($0.name) } ?? false)
     }
 
     var body: some View {
         let tree = Self.tree(in: root, for: paths)
         NavigationStack {
             List {
+                TVListHeading(title: "Move to Folder")
                 Section {
                     #if os(tvOS)
-                    ForEach(tree) { row($0) }
+                    if advanced {
+                        ForEach(tree) { row($0) }
+                    } else {
+                        ForEach(Self.choices(in: root, for: paths)) { flat($0) }
+                    }
                     #else
                     if search.isEmpty {
                         OutlineGroup(tree, children: \.children) { row($0) }
@@ -116,17 +134,18 @@ struct MoveToFolderSheet: View {
             #if os(tvOS)
             .navigationDestination(for: Branch.self) { folder in
                 List {
+                    TVListHeading(title: folder.name)
                     if folder.canPick {
                         Button { choose(folder.path) } label: { Label("Move to “\(folder.name)”", systemImage: "checkmark") }
                     }
                     ForEach(folder.children ?? []) { row($0) }
                 }
                 .font(.lyceumBody)
-                .navigationTitle(folder.name)
+                .pageTitle(folder.name)
             }
             #endif
             .font(.lyceumBody)
-            .navigationTitle("Move to Folder")
+            .pageTitle("Move to Folder")
             #if !os(tvOS)
             .searchable(text: $search, prompt: "Find a folder")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
@@ -137,7 +156,7 @@ struct MoveToFolderSheet: View {
             .alert("Already There", isPresented: Binding(get: { taken != nil }, set: { if !$0 { taken = nil } }), presenting: taken) { _ in
                 Button("OK") { taken = nil }
             } message: { taken in
-                Text("“\(taken.folder)” already has a file named “\(taken.name)”. Choose another folder.")
+                Text("“\(taken.folder)” already has something named “\(taken.name)”. Choose another folder.")
             }
         }
         #if os(macOS)
@@ -148,11 +167,18 @@ struct MoveToFolderSheet: View {
     @ViewBuilder
     private func row(_ folder: Branch) -> some View {
         #if os(tvOS)
-        if folder.children != nil {
-            NavigationLink(value: folder) { Label(folder.name, systemImage: "folder") }
-        } else {
-            Button { choose(folder.path) } label: { Label(folder.name, systemImage: "folder") }
+        // Advanced Navigation: the name moves it there in one press; Open › goes inside. Each is its own button, so the remote
+        // moves left and right between them (a row with the list's own style is one button on the TV).
+        HStack(spacing: 30) {
+            Button { choose(folder.path) } label: { Label(folder.name, systemImage: "folder").frame(maxWidth: .infinity, alignment: .leading) }
+                .disabled(!folder.canPick)
+            if folder.children != nil {
+                NavigationLink(value: folder) { Label("Open", systemImage: "chevron.right").labelStyle(.titleAndIcon) }
+                    .accessibilityLabel("Open \(folder.name)")
+            }
         }
+        .buttonStyle(.bordered)
+        .focusSection()
         #else
         Button { choose(folder.path) } label: {
             Label(folder.name, systemImage: "folder")
@@ -163,6 +189,17 @@ struct MoveToFolderSheet: View {
         .disabled(!folder.canPick)
         #endif
     }
+
+    #if os(tvOS)
+    /// Simple navigation: one press moves it there. Indented under the folder it is in.
+    private func flat(_ folder: Choice) -> some View {
+        Button { choose(folder.path) } label: {
+            Label(folder.name, systemImage: "folder")
+                .padding(.leading, CGFloat(folder.depth) * 50)
+        }
+        .accessibilityLabel(folder.depth > 0 ? "\(folder.name), in \((folder.path as NSString).deletingLastPathComponent)" : folder.name)
+    }
+    #endif
 
     #if !os(tvOS)
     /// A search result stands alone, so it says where it is.

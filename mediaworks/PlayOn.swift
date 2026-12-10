@@ -135,14 +135,7 @@ struct ScreensaverSheet: View {
     let snapshot: LibrarySnapshot?
     let move: (_ path: String, _ folder: String) -> Void
     let trash: (_ path: String) -> Void
-    #if os(macOS)
-    // Instant Delete is the iPhone's, iPad's and Apple TV's switch. The Mac asks here; the file goes to the library's Trash.
-    private let instantDelete = false
-    #else
-    @AppStorage(InstantDelete.key) private var instantDelete = false
-    #endif
     @State private var moving: Item?
-    @State private var deleting: String?
     @Environment(\.dismiss) private var dismiss
 
     private struct Item: Identifiable { let path: String; var id: String { path } }
@@ -162,7 +155,8 @@ struct ScreensaverSheet: View {
                     if let path = remote.state?.screensaver {
                         Text(snapshot?.title(path) ?? path)
                         Button { moving = Item(path: path) } label: { Label("Move to Folder", systemImage: "folder") }
-                        Button(role: .destructive) { if instantDelete { remove(path) } else { deleting = path } } label: {
+                        // REM  No question after it — his word 2026-12-09, one ask not two; the 30-day library Trash undoes it.
+                        Button(role: .destructive) { remove(path) } label: {
                             Label("Move to Trash", systemImage: "trash")
                         }
                     } else {
@@ -175,11 +169,6 @@ struct ScreensaverSheet: View {
             .navigationTitle("Screensaver")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
-        .alert("Move “\(deleting.map { snapshot?.title($0) ?? $0 } ?? "")” to the Trash?",
-               isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { path in
-            Button("Move to Trash", role: .destructive) { remove(path) }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in Text("It stays in the library's Trash for 30 days.") }
         .sheet(item: $moving) { item in
             MoveToFolderSheet(path: item.path, root: snapshot?.root) { folder in
                 move(item.path, folder)

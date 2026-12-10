@@ -389,6 +389,8 @@ nonisolated enum PositionCloud {
 // REM  ASKS FIRST — unlike Clear Recently Viewed (nothing lost there), a reset loses every saved spot on every device and
 // REM  cannot be undone, so one confirmation stands between the press and the reset.
 struct ResetPositionsButton: View {
+    /// What it does, for its (i) on Mac, iPhone and iPad.
+    static let explained = "Every video and song forgets where you stopped and starts from the beginning next time — on this device and, through iCloud, on your other devices. A file you play afterward remembers its new spot as usual."
     @State private var asking = false
     @State private var done = false
 

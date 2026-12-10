@@ -414,6 +414,16 @@ nonisolated extension LibrarySnapshot {
     }
 
     /// The file at a library-relative path, as this copy has it now.
+    /// The folder at a library path, if there is one.
+    func folder(at path: String) -> CachedFolder? {
+        var folder = root
+        for part in path.split(separator: "/").map(String.init) {
+            guard let next = folder.folders.first(where: { $0.name == part }) else { return nil }
+            folder = next
+        }
+        return path.isEmpty ? nil : folder
+    }
+
     func file(at path: String) -> CachedFile? {
         var parts = path.split(separator: "/").map(String.init)
         guard let name = parts.popLast() else { return nil }
@@ -536,10 +546,17 @@ nonisolated extension LibrarySnapshot {
             copy.subscriptions = copy.subscriptions?.removing(path)
         case .moveItem:
             // Shown moved at once on the device; the Mac's next listing confirms it (or puts it back if the move failed).
-            guard let destination = request.newName, !destination.isEmpty, let file = copy.file(at: path) else { return copy }
-            copy.root = Self.removingFile(copy.root, path.split(separator: "/").map(String.init))
-            copy.root = Self.addingFile(copy.root, destination.split(separator: "/").map(String.init), file)
-            copy.subscriptions = copy.subscriptions?.removing(path)
+            guard let destination = request.newName, !destination.isEmpty else { return copy }
+            let parts = path.split(separator: "/").map(String.init)
+            if let file = copy.file(at: path) {
+                copy.root = Self.removingFile(copy.root, parts)
+                copy.root = Self.addingFile(copy.root, destination.split(separator: "/").map(String.init), file)
+                copy.subscriptions = copy.subscriptions?.removing(path)
+            } else if let folder = copy.folder(at: path), !(destination == path || destination.hasPrefix(path + "/")) {
+                // A whole folder (his 2026-12-09 "you cant move a folder"), shown moved until the Mac's next listing says so.
+                copy.root = Self.removingFolder(copy.root, parts)
+                copy.root = Self.addingFolder(copy.root, destination.split(separator: "/").map(String.init), folder)
+            }
         case .addToPlaylist:
             // A watchlist is started by its first file (A-041); any other playlist must already exist.
             guard let name = request.playlist else { return copy }
@@ -577,6 +594,24 @@ nonisolated extension LibrarySnapshot {
             return folder
         }
         folder.folders = folder.folders.map { $0.name == first ? addingFile($0, Array(parts.dropFirst()), file) : $0 }
+        return folder
+    }
+
+    private static func addingFolder(_ folder: CachedFolder, _ parts: [String], _ child: CachedFolder) -> CachedFolder {
+        var folder = folder
+        guard let first = parts.first else {
+            if !folder.folders.contains(where: { $0.name == child.name }) { folder.folders.append(child) }
+            return folder
+        }
+        folder.folders = folder.folders.map { $0.name == first ? addingFolder($0, Array(parts.dropFirst()), child) : $0 }
+        return folder
+    }
+
+    private static func removingFolder(_ folder: CachedFolder, _ parts: [String]) -> CachedFolder {
+        var folder = folder
+        guard let first = parts.first else { return folder }
+        if parts.count == 1 { folder.folders.removeAll { $0.name == first } }
+        else { folder.folders = folder.folders.map { $0.name == first ? removingFolder($0, Array(parts.dropFirst())) : $0 } }
         return folder
     }
 

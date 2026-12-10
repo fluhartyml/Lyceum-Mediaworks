@@ -6,7 +6,7 @@
 //
 // REM  APPLE'S OWN PARTS ONLY (Grok's 1538 note, and his 2026-12-06 "dont do custom code is should comply with apples HIG"):
 // REM  List, Label, ProgressView, and an alert with a destructive button.
-// REM  DELETE ASKS FIRST. On iPhone, iPad and Apple TV, Instant Delete skips the question (his word 2026-12-07, InstantDelete.swift).
+// REM  DELETE DOES NOT ASK AGAIN — his word 2026-12-09: choosing Delete is the answer; the video waits 30 days in the library's Trash.
 //
 
 import SwiftUI
@@ -120,7 +120,7 @@ struct SubscriptionsList: View {
             }
         }
         .font(.lyceumBody)
-        .navigationTitle("Subscriptions")
+        .pageTitle("Subscriptions")
         #if os(iOS)
         .toolbar {
             if let feed = library.snapshot?.subscriptions { ToolbarItem(placement: .topBarTrailing) { checkButton(feed) } }
@@ -143,9 +143,7 @@ struct SubscriptionsList: View {
 private struct SubscriptionDayList: View {
     let name: String
     @Environment(MacLibrary.self) private var library
-    @State private var deleting: String?
     @State private var moving: MovingFile?
-    @AppStorage(InstantDelete.key) private var instantDelete = false
     // REM  KEEP YOUR PLACE AFTER A DELETE — his catch, 2026-10-28, as in the folder list.
     @FocusState private var focused: String?
     @State private var landing: String?
@@ -163,6 +161,7 @@ private struct SubscriptionDayList: View {
 
     var body: some View {
         List {
+            TVListHeading(title: SubscriptionDay(name: name, paths: []).shortTitle)
             if paths.isEmpty {
                 Text("No videos left from this day.").foregroundStyle(.secondary)
             } else {
@@ -192,7 +191,7 @@ private struct SubscriptionDayList: View {
                                 .focusSection()
                                 .defaultFocus($focused, path, priority: .userInitiated)
                             #else
-                            FileLink(path: path, fallback: file, queue: paths, showsCheckbox: false, focus: $focused, onLeave: { land(after: path) }, watch: watchChoice(path), delete: { askOrTrash(path) })
+                            FileLink(path: path, fallback: file, queue: paths, showsCheckbox: false, focus: $focused, onLeave: { land(after: path) }, watch: watchChoice(path), delete: { trash(path) })
                             #endif
                             WatchMark(state: PlayedMarks.shared.state(path, length: file.info?.length))
                         }
@@ -203,9 +202,9 @@ private struct SubscriptionDayList: View {
                             Button(choice.label, systemImage: PlayedMarks.shared.has(path) ? "circle.fill" : "checkmark.circle", action: choice.action).tint(.blue)
                         }
                         // Swipe left for these two. A full swipe does nothing by itself.
-                        // REM  Delete is red but has no destructive role: with the role, the list takes the row away before the question is answered.
+                        // REM  Delete is red but has no destructive role: with the role, the list takes the row away at once, before the Mac has it.
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button("Delete", systemImage: "trash") { askOrTrash(path) }.tint(.red)
+                            Button("Delete", systemImage: "trash") { trash(path) }.tint(.red)
                             Button("Move to Folder", systemImage: "folder") { moving = MovingFile(path: path) }.tint(.indigo)
                         }
                         #endif
@@ -214,14 +213,7 @@ private struct SubscriptionDayList: View {
             }
         }
         .font(.lyceumBody)
-        .navigationTitle(SubscriptionDay(name: name, paths: []).shortTitle)
-        .alert("Delete “\(deleting.map(title) ?? "")”?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-               presenting: deleting) { path in
-            Button("Delete", role: .destructive) { trash(path) }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Your Mac moves the video to the library's Trash, where it stays 30 days.")
-        }
+        .pageTitle(SubscriptionDay(name: name, paths: []).shortTitle)
         .onChange(of: paths) {
             if let landing { focused = landing; self.landing = nil }
         }
@@ -249,10 +241,6 @@ private struct SubscriptionDayList: View {
         library.send(CacheRequest(op: .trash, path: path))
     }
 
-    /// Instant Delete on: at once. Off: asks first.
-    private func askOrTrash(_ path: String) {
-        if instantDelete { trash(path) } else { deleting = path }
-    }
 }
 #endif
 
@@ -264,7 +252,6 @@ struct MacSubscriptionsView: View {
     @State private var catalog = LibraryCatalog.shared
     @State private var selected: String?
     @State private var chosen: String?
-    @State private var deleting: String?
     @State private var moving: MovingFile?
     @State private var asking = false
     @State private var showingPodcasts = false
@@ -327,7 +314,7 @@ struct MacSubscriptionsView: View {
                             Button { moving = MovingFile(path: path) } label: { Image(systemName: "folder") }
                                 .accessibilityLabel("Move to Folder")
                                 .lyceumHelp("Move to Folder — keep this video in a folder you choose")
-                            Button(role: .destructive) { deleting = path } label: { Image(systemName: "trash") }
+                            Button(role: .destructive) { trash(path) } label: { Image(systemName: "trash") }
                                 .accessibilityLabel("Delete")
                                 .lyceumHelp("Delete — move this video to the library's Trash")
                         }
@@ -338,7 +325,7 @@ struct MacSubscriptionsView: View {
                     } primaryAction: { paths in play(paths.first, in: day) }
                     // REM  THE SAME MENU AS ACCESSIBILITY ACTIONS on the selected rows — his ask 2026-12-09 (AccessibleMenu.swift).
                     .accessibilityActions { videoMenu(chosen, in: day) }
-                    .onDeleteCommand { deleting = chosen }
+                    .onDeleteCommand { if let chosen { trash(chosen) } }
                 } else if feed == nil {
                     ContentUnavailableView("No Subscriptions Folder", systemImage: "play.square.stack",
                                            description: Text("On the Mac that holds your library, choose it in Settings → General → Subscriptions.").font(.lyceumBody))
@@ -361,13 +348,6 @@ struct MacSubscriptionsView: View {
         .font(.lyceumBody)
         .frame(minWidth: 820, minHeight: 500)
         .onAppear { if selected == nil { selected = feed?.days.first?.name } }
-        .alert("Delete “\(deleting.map(title) ?? "")”?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-               presenting: deleting) { path in
-            Button("Delete", role: .destructive) { trash(path) }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("The video goes to the library's Trash, where it stays 30 days.")
-        }
         .sheet(item: $moving) { file in
             MoveToFolderSheet(path: file.path, root: catalog.snapshot?.root) { move(file.path, to: $0) }
         }
@@ -383,7 +363,8 @@ struct MacSubscriptionsView: View {
             let watched = PlayedMarks.shared.has(path)
             Button(watched ? "Mark as New" : "Mark as Watched") { PlayedMarks.shared.set(path, watched: !watched) }
             Button("Move to Folder…") { moving = MovingFile(path: path) }
-            Button("Delete…", role: .destructive) { deleting = path }
+            // REM  No question after it — his word 2026-12-09, one ask not two. The video waits 30 days in the library's Trash.
+            Button("Delete", role: .destructive) { trash(path) }
         }
     }
 

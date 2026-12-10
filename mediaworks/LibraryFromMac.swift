@@ -733,6 +733,8 @@ private struct CachedFolderList: View {
     @Environment(PhonePlayer.self) private var phone: PhonePlayer?
     #endif
     @State private var savedAs: String?
+    @State private var movingFolder: String?
+    @AppStorage(AdvancedNavigation.key) private var advancedNav = false
     // REM  KEEP YOUR PLACE AFTER TRASH OR MOVE — his catch, 2026-10-28: "after deleting or moving to trash it looses your
     // REM  place and goes to [> play all so you have to scroll back down thousands of media files and hope you get back".
     // REM  The row remembers the file below it (above, if it was last); when it leaves the list, focus lands there.
@@ -751,6 +753,7 @@ private struct CachedFolderList: View {
 
     var body: some View {
         List {
+            if !isTop { TVListHeading(title: folder.name) }
             // CONTINUE WATCHING — line 015 (ContinueWatching.swift), at the top of Lyceum Media and Lyceum Library.
             if isTop, !ContinueWatching.shared.paths(in: library.snapshot).isEmpty {
                 Section {
@@ -886,14 +889,20 @@ private struct CachedFolderList: View {
                             .foregroundStyle(.secondary).monospacedDigit()
                     }
                 }
-                .accessibleContextMenu { if canOrder { MoveButtons(step: step(sub.name, in: shownFolders.map(\.name))) } }
+                .accessibleContextMenu {
+                    if canOrder, advancedNav { MoveButtons(step: step(sub.name, in: shownFolders.map(\.name))) }
+                    // REM  MOVE A FOLDER — his catch 2026-12-09 on the Apple TV: "you cant move a folder, i think all it offers is a move
+                    // REM  up or down". The Mac moves it whole (LibraryCatalog.moveInLyceum). In Lyceum Library only: Lyceum Media shows
+                    // REM  only part of a folder.
+                    if !mediaOnly { Button("Move to Folder…") { movingFolder = join(sub.name) } }
+                }
             }
             .onMove(perform: canOrder ? { from, to in move(shownFolders.map(\.name), from, to) } : nil)
             ForEach(shownFiles) { file in
                 FileLink(path: join(file.name), fallback: file, showsCheckbox: !mediaOnly, focus: $focusedFile, onLeave: {
                     let gone = join(file.name)
                     if let next = neighbor(of: gone) { leaving = (gone, next) }
-                }, step: canOrder ? step(file.name, in: shownFiles.map(\.name)) : nil)
+                }, step: canOrder && advancedNav ? step(file.name, in: shownFiles.map(\.name)) : nil)
             }
             .onMove(perform: canOrder ? { from, to in move(shownFiles.map(\.name), from, to) } : nil)
             if isTop, LibraryFoot.scrolls(textSize), let snapshot = library.snapshot {
@@ -920,10 +929,14 @@ private struct CachedFolderList: View {
         #if os(iOS)
         .navigationTitle(isTop ? (mediaOnly ? "Lyceum Media" : "Lyceum Library") : folder.name)
         #else
-        .navigationTitle(folder.name)
-        // The top page: the tab above already says Library, and the title's space goes to the rows (LibraryFoot).
-        .toolbarVisibility(isTop ? .hidden : .automatic, for: .navigationBar)
+        // The top page: the tab above already says Library. Every other page: its name is the list's first line (TVPageTitle.swift).
+        .pageTitle(folder.name)
         #endif
+        .sheet(isPresented: Binding(get: { movingFolder != nil }, set: { if !$0 { movingFolder = nil } })) {
+            if let moving = movingFolder {
+                MoveToFolderSheet(path: moving, root: library.snapshot?.root) { library.send(CacheRequest(op: .moveItem, path: moving, newName: $0)) }
+            }
+        }
     }
 
     private func join(_ name: String) -> String { path.isEmpty ? name : path + "/" + name }
@@ -1057,6 +1070,7 @@ private struct RecentlyViewedList: View {
 
     var body: some View {
         List {
+            TVListHeading(title: "Recently Viewed")
             if recent.isEmpty {
                 Text("Nothing played yet. Every video or song you play, skip or stop shows here, newest first.")
                     .foregroundStyle(.secondary)
@@ -1087,7 +1101,7 @@ private struct RecentlyViewedList: View {
             }
         }
         .font(.lyceumBody)
-        .navigationTitle("Recently Viewed")
+        .pageTitle("Recently Viewed")
         .onAppear { recent = PlayPositions.shared.recent() }
         .alert("Save as New Playlist", isPresented: $saving) {
             TextField("Playlist name", text: $newName)
@@ -1131,6 +1145,7 @@ private struct PlaylistList: View {
 
     var body: some View {
         List {
+            TVListHeading(title: name)
             // REM  RENAME and CHECK ALL — his rating rounds (PL2, PL6, PL8): renaming Thumbs Up saves it as its own playlist,
             // REM  and the next 👍 starts a new one. Sent to the Mac, which renames the .m3u8 file too.
             Section {
@@ -1196,7 +1211,7 @@ private struct PlaylistList: View {
             }
         }
         .font(.lyceumBody)
-        .navigationTitle(name)
+        .pageTitle(name)
         .alert("Rename “\(name)”", isPresented: $renaming) {
             TextField("New name", text: $newName)
             Button("Rename") {
@@ -1328,8 +1343,6 @@ struct FileLink: View {
     @State private var showInfo = false
     @State private var editing = false
     @State private var watching = false
-    @State private var confirmTrash = false
-    @AppStorage(InstantDelete.key) private var instantDelete = false
     #endif
     @State private var moving = false
 
@@ -1380,14 +1393,14 @@ struct FileLink: View {
                 // REM  unchecked i would like to long press on the file name and delete or move to another folder". The Mac
                 // REM  does the work (CacheRequest .moveItem / .trash). Delete is the Lyceum Trash — 30 days, undone on the
                 // REM  Mac — because only the Mac deletes instantly (platforms 003b).
-                // REM  ASKS FIRST unless Instant Delete is on — his word 2026-12-07 (InstantDelete.swift). Until then it never asked
-                // REM  (his 2026-10-28 "since the delete isnt instant remove the are you sure").
+                // REM  ONE ASK, NOT TWO — his word 2026-12-09: "for delete or move to trash when delete perminantly is not toggled asks a
+                // REM  redundand are you sure". Choosing Move to Trash here IS the answer; the file waits 30 days in the Lyceum Trash.
+                // REM  This retires Instant Delete on iPhone, iPad and Apple TV (2026-12-07); before that it never asked (2026-10-28).
                 if let step { MoveButtons(step: step) }
                 Button("Move to Folder…") { onLeave?(); moving = true }
-                Button("Move to Trash", role: .destructive) { if instantDelete { trash() } else { confirmTrash = true } }
+                Button("Move to Trash", role: .destructive) { trash() }
             }
         }
-        .askBeforeTrash(file.info?.title ?? file.name, isPresented: $confirmTrash, trash: trash)
         .navigationDestination(isPresented: $showInfo) { CachedFileView(path: path, fallback: fallback).tvFooter() }
         .sheet(isPresented: $editing) { TVEditSheet(path: path, file: file).environment(library) }
         .sheet(isPresented: $moving) {
@@ -1521,8 +1534,6 @@ private struct CachedFileView: View {
     @State private var previewOn = false
     @State private var previewProblem: String?
     @State private var watching = false
-    @State private var confirmTrash = false
-    @AppStorage(InstantDelete.key) private var instantDelete = false
     private var current: String { renamedTo ?? path }
     private var picture: Data? { fullArt ?? file.info?.thumbnail }
     private var file: CachedFile { library.snapshot?.file(at: current) ?? fallback }
@@ -1644,7 +1655,6 @@ private struct CachedFileView: View {
             }
         }
         #endif
-        .askBeforeTrash(file.info?.title ?? file.name, isPresented: $confirmTrash, trash: trash)
     }
 
     // REM  ▶ PREVIEW AND ▶ PLAY — HIS DESIGN 2026-10-27: "preview plays in the card fit the left frames width or Play in the
@@ -1731,8 +1741,8 @@ private struct CachedFileView: View {
         renamedTo = list[here + by]
     }
 
-    // REM  MOVE TO TRASH ON THE CARD — his ask, 2026-10-28: "on the info card can it have a move to trash ?" It asks
-    // REM  first unless Instant Delete is on (his word 2026-12-07, InstantDelete.swift). The card moves on to the next file, or
+    // REM  MOVE TO TRASH ON THE CARD — his ask, 2026-10-28: "on the info card can it have a move to trash ?" No question after
+    // REM  the button (his word 2026-12-09, one ask not two; the 30-day Lyceum Trash undoes it). The card moves on to the next file, or
     // REM  the one before if this was the last; with neither, it closes.
     private func trash() {
         let list = queue ?? library.snapshot?.siblings(of: current) ?? [current]
@@ -1751,8 +1761,6 @@ private struct CachedFileView: View {
         dismiss()
     }
     #endif
-
-    private func askOrTrash() { if instantDelete { trash() } else { confirmTrash = true } }
 
     /// The right frame: play, 👍 / 👎, and every line of the file's info — each one editable.
     private var details: some View {
@@ -1804,7 +1812,7 @@ private struct CachedFileView: View {
                     TextSizeRow {
                         Button { editing = true } label: { Label("Edit Tags…", systemImage: "tag") }
                         Button { scraping = true } label: { Label("Web Metadata Scraper…", systemImage: "globe") }
-                        Button(role: .destructive) { askOrTrash() } label: { Label("Move to Trash", systemImage: "trash") }
+                        Button(role: .destructive) { trash() } label: { Label("Move to Trash", systemImage: "trash") }
                     }
                     .buttonStyle(.bordered)
                 }
@@ -1815,7 +1823,7 @@ private struct CachedFileView: View {
                     #if os(tvOS)
                     VStack(alignment: .leading, spacing: 14) {
                         thumbButtons
-                        Button(role: .destructive) { askOrTrash() } label: { Label("Move to Trash", systemImage: "trash") }
+                        Button(role: .destructive) { trash() } label: { Label("Move to Trash", systemImage: "trash") }
                     }
                     .buttonStyle(.bordered)
                     #else
@@ -1831,9 +1839,9 @@ private struct CachedFileView: View {
                     if !MyVideos.isOwn(current) {
                         Button { moving = true } label: { Label("Move to Folder…", systemImage: "folder") }.buttonStyle(.bordered)
                         // REM  MOVE TO TRASH ON THE iPHONE (051) — his TestFlight feedback 2026-12-08, build 312: "Where is delete?"
-                        // REM  Only the iPad (above, beside Edit Tags) and the Apple TV had it. Same question, same Instant Delete.
+                        // REM  Only the iPad (above, beside Edit Tags) and the Apple TV had it. No question after it (his word 2026-12-09).
                         if !Self.isPad {
-                            Button(role: .destructive) { askOrTrash() } label: { Label("Move to Trash", systemImage: "trash") }
+                            Button(role: .destructive) { trash() } label: { Label("Move to Trash", systemImage: "trash") }
                                 .buttonStyle(.bordered)
                                 .accessibilityIdentifier("moveToTrash")
                         }

@@ -130,7 +130,7 @@ struct TVHome: View {
         switch module {
         case .library: MacLibraryView(library: library)
         case .subscriptions: NavigationStack { SubscriptionsList().tvFooter() }.environment(library)
-        case .appleMusic: NavigationStack { AppleMusicView().navigationTitle("Apple Music") }
+        case .appleMusic: NavigationStack { AppleMusicView().pageTitle("Apple Music") }
         }
     }
 }
@@ -443,7 +443,6 @@ struct TVPlayer: View {
     @State private var flash: String?
     @State private var showInfo = false
     @State private var trashStep = TrashStep.none
-    @AppStorage(InstantDelete.key) private var instantDelete = false
     @State private var showStats = false
     @AppStorage("tvAlwaysShowFileName") private var alwaysShowFileName = false
     @AppStorage("tvMediaProcessing") private var processing = false
@@ -465,7 +464,7 @@ struct TVPlayer: View {
             // 027: a video plays in Apple's player; a song, and everything in Listen Mode, keeps this app's own screen.
             if usesApplePlayer {
                 TVApplePlayer(theater: theater, shuffle: modes.shuffle, repeatMode: modes.repeatMode, offersTrash: processing,
-                              trashesAtOnce: instantDelete, barShown: $barShown, press: handle, trash: trashCurrent)
+                              trashesAtOnce: false, barShown: $barShown, press: handle, trash: trashCurrent)
                     .ignoresSafeArea()
                     .onDisappear { barShown = false }
             } else {
@@ -572,8 +571,9 @@ struct TVPlayer: View {
         // REM  Only with Media File Processing on — his words, same day: "this should be kind of toggled behind the processing
         // REM  media files toggle". Off, hold ● is just the bar, as before.
         if press == .center, showInfo, theater.current != nil, trashStep != .none {
-            // Instant Delete on: the first click trashes it, no "Are you sure?" (his word 2026-12-07).
-            if trashStep == .offered, !instantDelete { trashStep = .asking; peek() } else { trashCurrent() }
+            // REM  THE PLAYER KEEPS ITS "ARE YOU SURE?" — his own design, 2026-10-28 (above): a stray click on the remote mid-video must
+            // REM  not trash what is playing. Instant Delete, which could skip it, is gone (his word 2026-12-09, menus no longer ask twice).
+            if trashStep == .offered { trashStep = .asking; peek() } else { trashCurrent() }
             return
         }
         if press != .holdCenter { trashStep = .none }
@@ -857,14 +857,13 @@ struct TVSettingsSheet: View {
     // REM  HIS ASK, 2026-10-10: "default show the file name for a short period of time but i want a toggle in settings to
     // REM  always show file name at the bottom of the screen". Off = the 5-second default; on = always.
     @AppStorage("tvAlwaysShowFileName") private var alwaysShowFileName = false
-    @AppStorage("tvMediaProcessing") private var processing = false
-    @AppStorage(ListenMode.key) private var listenMode = ListenMode.automatic
     @Environment(TVTheater.self) private var theater
 
     var body: some View {
         @Bindable var modes = PlayModes.shared
         NavigationStack {
             Form {
+                TVListHeading(title: "Settings")
                 // REM  MODULES — amber 2026-12-08 line 003 (Modules.swift).
                 Section { NavigationLink("Modules") { ModulesSettingsView() }.accessibilityIdentifier("modules") }
                 IconBadgeSection()
@@ -879,54 +878,71 @@ struct TVSettingsSheet: View {
                     }
                     InfoButton("Repeat One plays the same video again when it ends; Next still moves on. Repeat All starts the folder or playlist over.")
                 }
-                // REM  LISTEN MODE (his 11-14) — see TVPlayer.handle.
-                Section("Listen Mode") {
-                    Picker("Listen Mode", selection: $listenMode) {
-                        ForEach(ListenMode.allCases) { Text($0.title).tag($0) }
-                    }
-                    InfoButton("Automatic — Listen Mode comes on when a song or an audio podcast plays, and goes off when a video plays. Music videos are videos.\n\nIn Listen Mode, ◀︎ and ▶︎ go to the previous and next song, and ▲ and ▼ change the visualizer's colors. For a podcast, ◀︎ goes back 15 seconds and ▶︎ ahead 30; hold them to change episodes. The remote doesn't rate songs in this mode.\n\nOn — Listen Mode for everything.\n\nOff — the remote always works as set below: ▲ 👍, ▼ 👎, ◀︎ and ▶︎ 5 seconds back and ahead.")
-                }
-                // REM  THE WORDS ARE ON SCREEN HERE, NOT UNDER AN (i) — his ask 2026-12-07 (relayed by Grok): Media File Processing says
-                // REM  what it does right underneath, with Apple's own parts, and says that Thumbs Down makes a playlist the same as
-                // REM  Thumbs Up. Only this switch; the others keep their (i) (his 2026-10-18).
-                // REM  IN THE ROW, NOT A SECTION FOOTER: a footer can't take focus, so on the TV it ran off the bottom of this small
-                // REM  panel with no way to scroll to it (simulator, 2026-12-07). A Toggle's second Text is Apple's subtitle.
-                Section("Rating with the remote") {
-                    Toggle(isOn: $processing) {
-                        Text("Media File Processing")
-                        Text("""
-                            On: 👍 and 👎 both uncheck the file and play the next one. Hold the center button for Move to Trash.
-                            Off: only 👎 unchecks and plays the next one.
-                            Thumbs Down creates a playlist, the same as Thumbs Up.
-                            """)
-                            .font(.body)
-                            .foregroundStyle(Color.primary)   // .secondary faded the tint to near white on the focused row
-                    }
-                }
-                Section("Deleting") { InstantDeleteToggle() }
                 Section("While a video plays") {
                     NoBlackBarsToggle()
                     Toggle("Always show the file name", isOn: $alwaysShowFileName)
                     InfoButton("Always show the file name on — it stays at the bottom of the screen the whole time.\n\nOff — it shows for 5 seconds when each video starts, and after a remote press.")
                 }
-                // REM  BUFFER BEFORE PLAYING — his word 2026-11-09 (StartBuffer.swift).
-                Section("Buffer before playing") { StartBufferPicker() }
-                // REM  RESET PLAYBACK POSITIONS — his yes 2026-11-16 (PlayPositions.resetAll).
-                Section("Where you stopped") {
-                    ResetPositionsButton()
-                    InfoButton("Every video and song forgets where you stopped and starts from the beginning next time — on this Apple TV and, through iCloud, on your other devices. A file you play afterward remembers its new spot as usual.")
-                }
-                // REM  E-012.1 — the same tags and pairings as the Mac's Settings tab, kept on the Mac.
-                Section { NavigationLink("Music Over Video") { MusicOverVideoSettings().navigationTitle("Music Over Video") } }
                 MacPickerSection()
-                // REM  LOCAL NETWORK — amber 001.13 / 002.2, 2026-11-07 (MacFinder.swift).
-                LocalNetworkSection()
-                // REM  RESTART SERVER — line 044 (RestartServer.swift).
-                RestartServerSection()
+                // REM  ADVANCED — his words 2026-12-09: "settings could have a 'power users' section where all the options like music
+                // REM  video processing listen mode perminantly delete" · "advanced is mac power users is PC :)". The everyday
+                // REM  choices stay here; the rest is one press away. Last, before the build line.
+                Section { NavigationLink("Advanced") { TVAdvancedSettings().environment(theater) }.accessibilityIdentifier("advanced") }
                 Section { Text("Build \(BuildStamp.number) · \(BuildStamp.commit)").foregroundStyle(.secondary) }
             }
-            .navigationTitle("Settings")
+            .pageTitle("Settings")
         }
+    }
+}
+
+/// Settings → Advanced on the Apple TV: the power-user choices (his 2026-12-09 "power users" section).
+struct TVAdvancedSettings: View {
+    @AppStorage("tvMediaProcessing") private var processing = false
+    @AppStorage(ListenMode.key) private var listenMode = ListenMode.automatic
+
+    var body: some View {
+        Form {
+            TVListHeading(title: "Advanced")
+            Section("Navigation") { AdvancedNavigationToggle() }
+            // REM  LISTEN MODE (his 11-14) — see TVPlayer.handle.
+            Section("Listen Mode") {
+                Picker("Listen Mode", selection: $listenMode) {
+                    ForEach(ListenMode.allCases) { Text($0.title).tag($0) }
+                }
+                InfoButton("Automatic — Listen Mode comes on when a song or an audio podcast plays, and goes off when a video plays. Music videos are videos.\n\nIn Listen Mode, ◀︎ and ▶︎ go to the previous and next song, and ▲ and ▼ change the visualizer's colors. For a podcast, ◀︎ goes back 15 seconds and ▶︎ ahead 30; hold them to change episodes. The remote doesn't rate songs in this mode.\n\nOn — Listen Mode for everything.\n\nOff — the remote always works as set below: ▲ 👍, ▼ 👎, ◀︎ and ▶︎ 5 seconds back and ahead.")
+            }
+            // REM  THE WORDS ARE ON SCREEN HERE, NOT UNDER AN (i) — his ask 2026-12-07 (relayed by Grok): Media File Processing says
+            // REM  what it does right underneath, with Apple's own parts, and says that Thumbs Down makes a playlist the same as
+            // REM  Thumbs Up. Only this switch; the others keep their (i) (his 2026-10-18).
+            // REM  IN THE ROW, NOT A SECTION FOOTER: a footer can't take focus, so on the TV it ran off the bottom of this small
+            // REM  panel with no way to scroll to it (simulator, 2026-12-07). A Toggle's second Text is Apple's subtitle.
+            Section("Rating with the remote") {
+                Toggle(isOn: $processing) {
+                    Text("Media File Processing")
+                    Text("""
+                        On: 👍 and 👎 both uncheck the file and play the next one. Hold the center button for Move to Trash.
+                        Off: only 👎 unchecks and plays the next one.
+                        Thumbs Down creates a playlist, the same as Thumbs Up.
+                        """)
+                        .font(.body)
+                        .foregroundStyle(Color.primary)   // .secondary faded the tint to near white on the focused row
+                }
+            }
+            // REM  BUFFER BEFORE PLAYING — his word 2026-11-09 (StartBuffer.swift).
+            Section("Buffer before playing") { StartBufferPicker() }
+            // REM  RESET PLAYBACK POSITIONS — his yes 2026-11-16 (PlayPositions.resetAll).
+            Section("Where you stopped") {
+                ResetPositionsButton()
+                InfoButton("Every video and song forgets where you stopped and starts from the beginning next time — on this Apple TV and, through iCloud, on your other devices. A file you play afterward remembers its new spot as usual.")
+            }
+            // REM  E-012.1 — the same tags and pairings as the Mac's Settings tab, kept on the Mac.
+            Section { NavigationLink("Music Over Video") { MusicOverVideoSettings().pageTitle("Music Over Video") } }
+            // REM  LOCAL NETWORK — amber 001.13 / 002.2, 2026-11-07 (MacFinder.swift).
+            LocalNetworkSection()
+            // REM  RESTART SERVER — line 044 (RestartServer.swift).
+            RestartServerSection()
+        }
+        .pageTitle("Advanced")
     }
 }
 

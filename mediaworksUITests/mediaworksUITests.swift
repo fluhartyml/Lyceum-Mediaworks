@@ -332,7 +332,7 @@ final class mediaworksUITests: XCTestCase {
             app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.waitForExistence(timeout: seconds)
         }
         let app = XCUIApplication()
-        app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "mac", "-deviceInstantDelete", "NO"]
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "mac"]
         app.launch()
         let menu = app.buttons["playOn"].firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 30), "No Play On")
@@ -395,7 +395,7 @@ final class mediaworksUITests: XCTestCase {
     @MainActor
     func testSwipeASubscriptionsVideo() throws {
         let app = XCUIApplication()
-        app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "mac", "-deviceInstantDelete", "NO"]
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "mac"]
         app.launch()
         XCTAssertTrue(app.buttons["Subscriptions"].firstMatch.waitForExistence(timeout: 30), "No tabs")
         sleep(2)
@@ -417,11 +417,7 @@ final class mediaworksUITests: XCTestCase {
         snap("S3 Swiped", app)
         let delete = app.buttons["Delete"].firstMatch
         XCTAssertTrue(delete.isHittable && app.buttons["Move to Folder"].firstMatch.isHittable, "The two swipe actions are not there")
-        delete.tap(); sleep(1)
-        snap("S4 Asks", app)
-        XCTAssertTrue(app.alerts.firstMatch.exists, "Delete did not ask")
-        app.alerts.buttons["Cancel"].tap(); sleep(1)
-        XCTAssertTrue(video.exists, "Cancel lost the video")
+        app.staticTexts["Second"].firstMatch.tap(); sleep(1)       // closes it, opens nothing
         // All the way across.
         drag(from: 0.95, to: 0.02)
         snap("S4b Full swipe", app)
@@ -430,6 +426,11 @@ final class mediaworksUITests: XCTestCase {
         video.press(forDuration: 1.2); sleep(1)
         snap("S5 Press and hold", app)
         XCTAssertTrue(app.buttons["Delete"].exists && app.buttons["Move to Folder…"].exists, "Press and hold lacks them")
+        // One ask, not two (his word 2026-12-09): choosing Delete is the answer.
+        app.buttons["Delete"].firstMatch.tap(); sleep(1)
+        snap("S6 Deleted", app)
+        XCTAssertFalse(app.alerts.firstMatch.exists, "Delete asked a second time")
+        XCTAssertTrue(video.waitForNonExistence(timeout: 5), "Delete did not take the video away")
     }
     #endif
 
@@ -548,7 +549,7 @@ final class mediaworksUITests: XCTestCase {
     func testAFailedDeleteComesBackAndSaysWhy() throws {
         guard ProcessInfo.processInfo.environment["TEST_MAC"] != nil else { throw XCTSkip("Needs a Test Mac that refuses") }
         let app = XCUIApplication()
-        app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "mac", "-deviceInstantDelete", "YES"]
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "mac"]
         app.launch()
         XCTAssertTrue(app.buttons["Subscriptions"].firstMatch.waitForExistence(timeout: 30), "No tabs")
         sleep(3)
@@ -592,7 +593,7 @@ final class mediaworksUITests: XCTestCase {
     func testTVAFailedDeleteComesBackAndSaysWhy() throws {
         guard ProcessInfo.processInfo.environment["TEST_MAC"] != nil else { throw XCTSkip("Needs a Test Mac that refuses") }
         let app = XCUIApplication(), remote = XCUIRemote.shared
-        app.launchArguments += ["-iconBadgeAsked", "YES", "-subscriptionsNewestFirst", "NO", "-deviceInstantDelete", "YES"]
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-subscriptionsNewestFirst", "NO"]
         app.launch()
         let tabs = app.tabBars.firstMatch
         XCTAssertTrue(tabs.waitForExistence(timeout: 30), "No tab bar")
@@ -980,7 +981,7 @@ final class mediaworksUITests: XCTestCase {
     func testTVApplesBarButtons() throws {
         guard ProcessInfo.processInfo.environment["TEST_MAC"] != nil else { throw XCTSkip("Needs a Test Mac that streams") }
         let app = XCUIApplication(), remote = XCUIRemote.shared
-        app.launchArguments += ["-iconBadgeAsked", "YES", "-subscriptionsNewestFirst", "NO", "-tvListenModeChoice", "automatic", "-tvMediaProcessing", "YES", "-deviceInstantDelete", "NO"]
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-subscriptionsNewestFirst", "NO", "-tvListenModeChoice", "automatic", "-tvMediaProcessing", "YES"]
         app.launch()
         let tabs = app.tabBars.firstMatch
         XCTAssertTrue(tabs.waitForExistence(timeout: 30), "No tab bar")
@@ -1108,7 +1109,7 @@ final class mediaworksUITests: XCTestCase {
     func testPhoneStreamsWithoutSyncAndDeletes() throws {
         let app = XCUIApplication()
         app.launchArguments += ["-iconBadgeAsked", "YES"]
-        app.launchArguments += ["-librarySource", "mac", "-deviceInstantDelete", "NO"]
+        app.launchArguments += ["-librarySource", "mac"]
         app.launch()
         let stream = app.buttons["streamLibrary"]
         XCTAssertTrue(stream.waitForExistence(timeout: 30), "Lyceum Media has no way to stream")
@@ -1133,14 +1134,9 @@ final class mediaworksUITests: XCTestCase {
         for _ in 0..<4 where !trash.isHittable { app.swipeUp() }
         XCTAssertTrue(trash.isHittable, "No Move to Trash on the iPhone's file page")
         snap("3 File page", app)
+        // One ask, not two (his word 2026-12-09): the button is the answer.
         trash.tap()
-        let ask = app.alerts.firstMatch
-        XCTAssertTrue(ask.waitForExistence(timeout: 3), "Move to Trash did not ask first")
-        snap("4 Asks first", app)
-        ask.buttons["Cancel"].tap()
-        XCTAssertTrue(trash.waitForExistence(timeout: 3), "Cancel left the file page")
-        trash.tap()
-        ask.buttons["Move to Trash"].tap()
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "Move to Trash asked a second time")
         XCTAssertTrue(app.navigationBars["Channel"].waitForExistence(timeout: 5), "The page stayed on a file that is gone")
         XCTAssertTrue(row.waitForNonExistence(timeout: 5), "The trashed file is still listed")
         snap("5 Gone", app)

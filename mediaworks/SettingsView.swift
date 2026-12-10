@@ -40,26 +40,15 @@ struct SettingsView: View {
             if !deviceOnly {
             // REM  WHICH MAC — his ask, 2026-10-11 (MacFinder.swift).
             MacPickerSection()
-            // REM  LOCAL NETWORK — amber 001.13 / 002.2, 2026-11-07 (MacFinder.swift).
-            LocalNetworkSection()
-            // REM  RESTART SERVER — line 044 (RestartServer.swift).
-            RestartServerSection()
             #if os(iOS)
             // REM  SYNC TO THIS DEVICE — moved here from the Library, his word 2026-10-21 (LibraryFromMac.swift).
             DeviceSyncSettingsSection()
             #endif
             }
-            // REM  SORTING — on the Mac it is its own Settings tab; here it is a page of its own.
-            Section {
-                NavigationLink("Sorting") { SortingSettingsView().navigationTitle("Sorting") }
-                    .font(.lyceumBody)
-                // REM  E-012.1 — on the Mac it is its own Settings tab; here it is a page, like Sorting.
-                NavigationLink("Music Over Video") { MusicOverVideoSettings().navigationTitle("Music Over Video") }
-                    .font(.lyceumBody)
-            }
-            // REM  RELAY IMPORTS — his idea, 2026-10-17: "it uses the iphone as the 'media file cloud'". Moved here from the Sync
-            // REM  menu 2026-10-18 (it is not a sync choice, and here it can have its (i)).
-            if !deviceOnly { RelaySettingsSection() }
+            // REM  ADVANCED — his words 2026-12-09: "settings could have a 'power users' section" · "advanced is mac power users is PC :)"
+            // REM  · "simple by default". Sorting, Music Over Video, Relay Imports, Local Network, Restart Server, Reset Playback
+            // REM  Positions and the pane labels moved there (PhoneAdvancedSettings, below). The Mac's Settings are unchanged.
+            Section { NavigationLink("Advanced") { PhoneAdvancedSettings(deviceOnly: deviceOnly) }.font(.lyceumBody).accessibilityIdentifier("advanced") }
             #endif
             // REM  BUFFER BEFORE PLAYING — his word 2026-11-09: "let the user pick the extra buffer time in settings 'if
             // REM  buffering issues'" (StartBuffer.swift).
@@ -68,29 +57,30 @@ struct SettingsView: View {
                 #if !os(macOS)
                 NoBlackBarsToggle()
                 #endif
-                // REM  RESET PLAYBACK POSITIONS — his yes 2026-11-16 (PlayPositions.resetAll).
+                #if os(macOS)
+                // REM  RESET PLAYBACK POSITIONS — his yes 2026-11-16 (PlayPositions.resetAll). iPhone and iPad: in Advanced.
                 ResetPositionsButton()
-                    .info("Every video and song forgets where you stopped and starts from the beginning next time — on this device and, through iCloud, on your other devices. A file you play afterward remembers its new spot as usual.")
+                    .info(ResetPositionsButton.explained)
+                #endif
             } header: {
                 Text("Playback").font(.lyceumHeadline)
             }
-            if !deviceOnly {
+            // REM  DELETING is the Mac's alone now. The iPhone's and iPad's Instant Delete only skipped a second question, and that
+            // REM  question is gone (his word 2026-12-09: "asks a redundand are you sure").
+            #if os(macOS)
             Section {
-                #if os(macOS)
                 Toggle("Delete instantly (skip the 30-day Trash)", isOn: $instantDelete)
                     .font(.lyceumBody)
                     .info("On — a deleted file is gone at once and cannot be recovered.\n\nOff — it waits 30 days in the library's own Trash, then is removed.")
-                #else
-                InstantDeleteToggle().font(.lyceumBody)
-                #endif
             } header: {
                 Text("Deleting").font(.lyceumHeadline)
             }
-            }
+            #endif
 
             // REM  HIS ASK, 2026-10-08: "can the glyphs with text be a setting?" — labels under the pane buttons
             // REM  (small; exempt from the 18-point minimum by his word: "the text may be exempt from the 18 point
             // REM  minimum esp id the hover text is at 18 points and is turned on") — and hover help at 18 points.
+            #if os(macOS)
             Section {
                 Toggle("Show labels under the pane buttons", isOn: $paneButtonLabels)
                     .info("Small words under each icon in Commander's panes.")
@@ -99,6 +89,7 @@ struct SettingsView: View {
             } header: {
                 Text("Buttons & Help").font(.lyceumHeadline)
             }
+            #endif
 
             #if os(macOS)
             // REM  THE IMPORT DRIVE (I01 / I01a / 026b) — LibraryIntake.swift.
@@ -156,6 +147,47 @@ struct SettingsView: View {
         }
     }
 }
+
+#if os(iOS)
+/// Settings → Advanced on iPhone and iPad: the power-user choices (his 2026-12-09 "power users" section).
+private struct PhoneAdvancedSettings: View {
+    let deviceOnly: Bool
+    @AppStorage("paneButtonLabels") private var paneButtonLabels = false
+
+    var body: some View {
+        Form {
+            Section { AdvancedNavigationToggle() } header: { Text("Navigation").font(.lyceumHeadline) }
+            // REM  SORTING — on the Mac it is its own Settings tab; here it is a page of its own.
+            Section {
+                NavigationLink("Sorting") { SortingSettingsView().navigationTitle("Sorting") }
+                // REM  E-012.1 — on the Mac it is its own Settings tab; here it is a page, like Sorting.
+                NavigationLink("Music Over Video") { MusicOverVideoSettings().navigationTitle("Music Over Video") }
+            }
+            if !deviceOnly {
+                // REM  RELAY IMPORTS — his idea, 2026-10-17: "it uses the iphone as the 'media file cloud'".
+                RelaySettingsSection()
+                // REM  LOCAL NETWORK — amber 001.13 / 002.2, 2026-11-07 (MacFinder.swift).
+                LocalNetworkSection()
+                // REM  RESTART SERVER — line 044 (RestartServer.swift).
+                RestartServerSection()
+            }
+            Section {
+                // REM  RESET PLAYBACK POSITIONS — his yes 2026-11-16 (PlayPositions.resetAll).
+                ResetPositionsButton().info(ResetPositionsButton.explained)
+            } header: { Text("Playback").font(.lyceumHeadline) }
+            // REM  Labels under Commander's pane buttons (his 2026-10-08). Hover help is the Mac's: on iPhone and iPad a held or
+            // REM  hovered button shows its help by itself, so that switch did nothing here.
+            Section {
+                Toggle("Show labels under the pane buttons", isOn: $paneButtonLabels)
+                    .info("Small words under each icon in Commander's panes.")
+            } header: { Text("Buttons").font(.lyceumHeadline) }
+        }
+        .font(.lyceumBody)
+        .formStyle(.grouped)
+        .navigationTitle("Advanced")
+    }
+}
+#endif
 
 #if os(iOS)
 private struct RelaySettingsSection: View {
