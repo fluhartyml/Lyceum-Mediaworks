@@ -32,7 +32,8 @@
 // REM  · 016 CHAPTERS: read-only. The passthrough export cannot rebuild Apple's chapter track (it DROPS
 // REM    it) — so they are listed, and a save that would lose them is refused (TagWriter, step 2).
 // REM  · MP3: read-only. Apple's frameworks read ID3 tags but cannot write an MP3.
-// REM  · Anything else (MKV, AVI…): Apple's frameworks cannot open it at all — file facts only.
+// REM  · MKV: the picture (012) only, read and saved by MKVPicture.swift (his 2026-12-11).
+// REM  · Anything else (AVI…): Apple's frameworks cannot open it at all — file facts only.
 //
 
 import SwiftUI
@@ -279,6 +280,9 @@ struct InspectedFile: Equatable {
     var chapterLines: [String] = []
     /// The kind of file this is, for saving: nil when tags cannot be written into it.
     var writeType: AVFileType?
+    /// An MKV: its picture can be saved, but none of its other tags (MKVPicture.swift).
+    var isPictureOnly = false
+    var canTakePicture: Bool { writeType != nil || isPictureOnly }
     /// Why tags cannot be saved, in words, when they cannot.
     var readOnlyReason: String?
     var trackCount = 0
@@ -286,7 +290,7 @@ struct InspectedFile: Equatable {
     var duration: Double = 0
 
     static func == (a: InspectedFile, b: InspectedFile) -> Bool {
-        a.tags == b.tags && a.length == b.length && a.resolution == b.resolution && a.writeType == b.writeType
+        a.tags == b.tags && a.length == b.length && a.resolution == b.resolution && a.writeType == b.writeType && a.isPictureOnly == b.isPictureOnly
             && a.chapterLines == b.chapterLines && (a.artwork == nil) == (b.artwork == nil)
     }
 }
@@ -309,6 +313,15 @@ enum TagReader {
     static func read(_ entry: FolderEntry) async -> InspectedFile {
         var file = InspectedFile()
         guard entry.isMedia else { return file }
+        let url = entry.url
+        if MKVPicture.isMKV(url) {
+            let found = await Task.detached { (picture: MKVPicture.read(url), canSave: MKVPicture.canSave(url)) }.value
+            file.artwork = found.picture.flatMap { PreviewPicture.cgImage(from: $0) }
+            file.isPictureOnly = found.canSave
+            file.readOnlyReason = found.canSave ? "The picture can be saved into this MKV. Its other tags cannot be read or saved here."
+                                                : "This MKV's tags and picture cannot be saved here."
+            return file
+        }
         let asset = AVURLAsset(url: entry.url)
         guard (try? await asset.load(.isReadable)) == true else {
             file.readOnlyReason = "macOS cannot open this kind of file, so its tags cannot be read or saved here."
@@ -394,6 +407,21 @@ enum TagWriter {
     // REM     its name. If step 3 fails halfway, the original is in the Trash, never lost.
     static func save(_ url: URL, edits: [TagField: String], picture: PictureEdit?, before: InspectedFile,
                      instantDelete: Bool, library: LibraryStore) async throws {
+        if MKVPicture.isMKV(url) {
+            guard before.isPictureOnly, let picture else { throw FileProblem(message: before.readOnlyReason ?? "These tags cannot be saved.") }
+            guard edits.isEmpty else { throw FileProblem(message: "Only the picture can be saved into an MKV. Nothing was changed.") }
+            try await Task.detached {
+                switch picture {
+                case .replace(let data, let isPNG): try MKVPicture.save(url, picture: data, isPNG: isPNG)
+                case .remove: try MKVPicture.save(url, picture: nil, isPNG: false)
+                }
+            }.value
+            // As for an MP4 below: a network drive's old date would keep showing the old picture.
+            try? FileManager.default.setAttributes([.modificationDate: Date.now], ofItemAtPath: url.path)
+            library.journal("picture (in place)", from: url, to: url)
+            library.report("Saved")
+            return
+        }
         guard let type = before.writeType else { throw FileProblem(message: before.readOnlyReason ?? "These tags cannot be saved.") }
         let asset = AVURLAsset(url: url)
         let existing = (try? await asset.load(.metadata)) ?? []
@@ -604,6 +632,7 @@ struct InspectorPane: View {
     #endif
 
     private var canSave: Bool { file.writeType != nil && !saving }
+    private var canSavePicture: Bool { file.canTakePicture && !saving }
     /// For the scraper's picture wording: Poster for a video, Album Art for audio.
     private var findIsVideo: Bool { (many.count > 1 ? many.first : item)?.isVideo ?? true }
     private var changed: [TagField: String] {
@@ -629,7 +658,7 @@ struct InspectorPane: View {
                     }
                     .padding(16)
                 }
-                if item.isMedia, file.writeType != nil {
+                if item.isMedia, file.canTakePicture {
                     Divider()
                     saveRow
                 }
@@ -673,7 +702,7 @@ struct InspectorPane: View {
         // REM  image search on the web"): drag the picture from the browser, Finder or Photos onto it. It becomes
         // REM  the waiting picture, exactly like Choose Picture…; nothing is written until Save / Apply.
         .onDrop(of: [.image, .url, .fileURL], isTargeted: nil) { providers in
-            guard (many.count > 1 && !applying) || canSave else { return false }
+            guard (many.count > 1 && !applying) || canSavePicture else { return false }
             return PictureDrop.load(providers, into: { usePicture($0) }, failed: { problem = $0 })
         }
         .sheet(isPresented: $identifying) {
@@ -835,7 +864,7 @@ struct InspectorPane: View {
                 // At the top, a file with no picture shows nothing; in Tags it says so, next to Choose Picture….
                 Text("No picture").foregroundStyle(.secondary)
             }
-            if canSave, withButtons {
+            if canSavePicture, withButtons {
                 HStack(spacing: 12) {
                     Button("Choose Picture…") { choosingPicture = true }
                         .lyceumHelp("Choose Picture — pick an album cover or movie poster from your files to save into this file")
@@ -880,13 +909,13 @@ struct InspectorPane: View {
     // REM  HIS ASK, 2026-10-08: "yes build the apply picture to all highlighted files" — for a season, a whole
     // REM  show, a movie series, an album. Each file gets the SAME checked save as a single one (new copy,
     // REM  verified, old copy quietly to the Trash), one after another. A file that cannot take a picture
-    // REM  (MP3, MKV…) or is PLAYING is skipped and named at the end; nothing stops the rest.
+    // REM  (MP3…) or is PLAYING is skipped and named at the end; nothing stops the rest.
     @State private var applying = false
 
     private var manyView: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("\(many.count) files highlighted").font(.lyceumHeadline)
-            let writable = many.filter { TagReader.writeType(for: $0.url) != nil }.count
+            let writable = many.filter { TagReader.writeType(for: $0.url) != nil || MKVPicture.isMKV($0.url) }.count
             if writable < many.count {
                 Text("\(many.count - writable) of them cannot take a picture (MP3 and some other kinds) and will be skipped.")
                     .foregroundStyle(.secondary)
@@ -973,7 +1002,7 @@ struct InspectorPane: View {
             return .skipped("\(entry.name) — playing")
         }
         let before = await TagReader.read(entry)
-        guard before.writeType != nil else { return .skipped(entry.name) }
+        guard before.canTakePicture else { return .skipped(entry.name) }
         let releasedFrom = mini.release(entry.url)
         defer { if let releasedFrom { mini.recue(entry.url, from: releasedFrom) } }
         do {
@@ -989,7 +1018,7 @@ struct InspectorPane: View {
     // REM  With several files highlighted only the picture applies — each file's facts are its own.
     private func take(_ data: Data?, _ info: [TagField: String]) {
         if let data { usePicture(data) }
-        guard many.count <= 1 else { return }
+        guard many.count <= 1, !file.isPictureOnly else { return }
         var filled = 0
         for (field, value) in info where field.kind != .picture && field.kind != .chapters && !value.isEmpty {
             edits[field] = value
@@ -1015,7 +1044,7 @@ struct InspectorPane: View {
     private func load() async {
         // REM  Edits not saved when the highlight moves on are dropped — and the status bar says so,
         // REM  so it is never a silent loss.
-        if hasChanges, file.writeType != nil {
+        if hasChanges, file.canTakePicture {
             library.report("Tag changes were not saved")
         }
         edits = [:]

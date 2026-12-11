@@ -257,10 +257,19 @@ nonisolated struct MediaInfo: Sendable, Hashable {
 
     /// The embedded picture, shrunk to 96 px and kept as a small PNG — a row icon, not the poster.
     private static func thumbnail(of asset: AVURLAsset) async -> Data? {
-        guard let items = try? await asset.load(.commonMetadata) else { return nil }
-        for item in AVMetadataItem.metadataItems(from: items, filteredByIdentifier: .commonIdentifierArtwork) {
-            guard let data = try? await item.load(.dataValue),
-                  let source = CGImageSourceCreateWithData(data as CFData, nil),
+        var pictures: [Data] = []
+        let url = asset.url
+        if MKVPicture.isMKV(url) {
+            // Apple's frameworks cannot open an MKV (MKVPicture.swift).
+            if let data = await Task.detached(operation: { MKVPicture.read(url) }).value { pictures.append(data) }
+        } else {
+            guard let items = try? await asset.load(.commonMetadata) else { return nil }
+            for item in AVMetadataItem.metadataItems(from: items, filteredByIdentifier: .commonIdentifierArtwork) {
+                if let data = try? await item.load(.dataValue) { pictures.append(data) }
+            }
+        }
+        for data in pictures {
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
                   let small = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                       kCGImageSourceCreateThumbnailFromImageAlways: true,
                       kCGImageSourceThumbnailMaxPixelSize: 96,

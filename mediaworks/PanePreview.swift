@@ -251,6 +251,8 @@ struct PreviewPicture: View {
 
     /// Album art or a movie poster embedded in the file's metadata.
     static func artwork(of asset: AVURLAsset) async -> CGImage? {
+        let url = asset.url
+        if MKVPicture.isMKV(url) { return await Task.detached { MKVPicture.read(url) }.value.flatMap { cgImage(from: $0) } }
         guard let items = try? await asset.load(.commonMetadata) else { return nil }
         for item in AVMetadataItem.metadataItems(from: items, filteredByIdentifier: .commonIdentifierArtwork) {
             if let data = try? await item.load(.dataValue), let image = cgImage(from: data) { return image }
@@ -290,7 +292,7 @@ struct PreviewPicture: View {
         return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).cgImage
     }
 
-    private static func cgImage(from data: Data) -> CGImage? {
+    static func cgImage(from data: Data) -> CGImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
