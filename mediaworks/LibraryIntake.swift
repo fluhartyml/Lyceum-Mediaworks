@@ -311,7 +311,8 @@ final class LibraryIntake {
 
         for (name, urls) in playlistAdds { LibraryCatalog.shared.addToPlaylist(name, urls) }
         for (name, paths) in partnerPlaylistAdds { LibraryCatalog.shared.addToPlaylist(name, paths: paths) }
-        Self.removeEmptyFolders(under: drop)
+        // REM  EMPTY FOLDERS STAY, his 2026-12-11: "turn off deleting empty folders on import drives". The import drive can be the
+        // REM  library itself, and this removed a folder he had just made. FileJob still calls removeEmptyFolders after a move.
         if moved + trashed > 0 { store.refreshNow() }
 
         var line = "Took in \(moved) file\(moved == 1 ? "" : "s")"
@@ -414,7 +415,7 @@ final class LibraryIntake {
         return out
     }
 
-    /// Folders left empty on the drive after their files went in — removed, deepest first. Never the drive itself,
+    /// Folders left empty after a Remote Jobs move — removed, deepest first. Never the folder itself,
     /// never a folder with anything in it (hidden files included).
     nonisolated static func removeEmptyFolders(under drop: URL) {
         guard let walker = FileManager.default.enumerator(at: drop, includingPropertiesForKeys: [.isDirectoryKey],
