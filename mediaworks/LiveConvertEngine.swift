@@ -138,7 +138,7 @@ nonisolated struct LiveSource: @unchecked Sendable {
 
     /// An MKV the MKV reader can convert (VP9 picture, AAC sound or none) — nil for any other mix, which plays as before.
     static func loadMKV(_ url: URL) -> LiveSource? {
-        guard let mkv = try? MKVDemuxer(url), (try? mkv.readHeader()) != nil, MKVRemux.canConvert(url),
+        guard let mkv = try? MKVDemuxer(url), (try? mkv.readHeader()) != nil, MKVRemux.canPlayLive(url),
               let video = mkv.tracks.values.first(where: { $0.type == 1 }), video.width > 0, video.height > 0,
               let duration = mkv.duration, duration.isFinite, duration > 0 else { return nil }
         var fps = video.defaultDuration.map { 1e9 / Double($0) } ?? 30
@@ -235,7 +235,9 @@ nonisolated final class AVLiveInput: LiveInput {
     func close() { reader.cancelReading() }
 }
 
-/// The MKV reader (MKVRemux.swift) — VP9 decoded by Apple's own VP9 decoder, AAC handed on as it is.
+/// The MKV reader (MKVRemux.swift) — VP9, H.264 or H.265 decoded by Apple's own decoders, AAC handed on as it is.
+// REM  H.264 AND H.265 CAN SEND PICTURES OUT OF ORDER (B-frames: decoded before the picture shown ahead of them). Decoded
+// REM  pictures are held a few deep and handed on by their own time, so the run always gets them in the order they show.
 // REM  STARTING MID-FILE: the reader jumps to the cluster the file's Cues name at or before the piece's start, then keeps the
 // REM  compressed frames from the last keyframe before the start and decodes only those — so a jump to minute 90 of a
 // REM  10-hour screensaver reads ahead without decoding it all. Pictures before the start are dropped by the run, as with
@@ -243,6 +245,9 @@ nonisolated final class AVLiveInput: LiveInput {
 nonisolated final class MKVLiveInput: LiveInput, @unchecked Sendable {
     private let mkv: MKVDemuxer
     private let videoTrack: UInt64
+    private let video: MKVTrack
+    /// How many decoded pictures are held back to put them in showing order: none for VP9.
+    private let reorderDepth: Int
     private let audioTrack: UInt64?
     private let width: Int, height: Int
     private let frameDuration: CMTime
@@ -265,9 +270,11 @@ nonisolated final class MKVLiveInput: LiveInput, @unchecked Sendable {
     init(source: LiveSource, from t0: CMTime) throws {
         mkv = try MKVDemuxer(source.url)
         try mkv.readHeader()
-        guard let video = mkv.tracks.values.first(where: { $0.type == 1 }), video.codec == "V_VP9" else {
-            throw LiveRun.Stop.because("The MKV holds no VP9 picture the MKV reader converts.")
+        guard let video = mkv.tracks.values.first(where: { $0.type == 1 }), MKVRemux.liveVideo.contains(video.codec) else {
+            throw LiveRun.Stop.because("The MKV holds no picture the MKV reader converts.")
         }
+        self.video = video
+        reorderDepth = video.codec == "V_VP9" ? 0 : 16
         videoTrack = video.number
         width = video.width
         height = video.height
@@ -299,12 +306,12 @@ nonisolated final class MKVLiveInput: LiveInput, @unchecked Sendable {
     private func decode(_ packet: (data: Data, ns: Int64, key: Bool)) throws {
         if decoder == nil {
             guard packet.key else { return }                                   // a picture can only start at a keyframe
-            let format = try MKVRemux.vp9Format(width: width, height: height, firstFrame: packet.data)
+            let format = try MKVRemux.videoFormat(video, firstFrame: packet.data)
             let attrs = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange] as CFDictionary
             var session: VTDecompressionSession?
             let status = VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: nil,
                                                       imageBufferAttributes: attrs, outputCallback: nil, decompressionSessionOut: &session)
-            guard status == noErr, let session else { throw LiveRun.Stop.because("Apple's VP9 decoder would not start (\(status)).") }
+            guard status == noErr, let session else { throw LiveRun.Stop.because("Apple's video decoder would not start (\(status)).") }
             decoder = session
             videoFormat = format
         }
@@ -315,10 +322,14 @@ nonisolated final class MKVLiveInput: LiveInput, @unchecked Sendable {
             guard let self else { return }
             self.lock.withLock {
                 if status != noErr, status != kVTVideoDecoderBadDataErr { self.decodeFault = status }
-                if status == noErr, let image, time.isValid { self.decoded.append((image, time)) }
+                if status == noErr, let image, time.isValid {
+                    let at = self.decoded.firstIndex { $0.1 > time } ?? self.decoded.endIndex
+                    self.decoded.insert((image, time), at: at)
+                }
             }
         }
-        if status != noErr, status != kVTVideoDecoderBadDataErr { throw LiveRun.Stop.because("Apple's VP9 decoder stopped (\(status)).") }
+        if status != noErr, status != kVTVideoDecoderBadDataErr { throw LiveRun.Stop.because("Apple's video decoder stopped (\(status)).") }
+        if reorderDepth > 0 { VTDecompressionSessionWaitForAsynchronousFrames(decoder) }
     }
 
     /// Turns the next compressed picture into a decoded one — holding the lead-in until the start is reached.
@@ -340,8 +351,8 @@ nonisolated final class MKVLiveInput: LiveInput, @unchecked Sendable {
 
     func nextVideo() throws -> (CVImageBuffer, CMTime, CMTime)? {
         while true {
-            if let fault = lock.withLock({ decodeFault }) { throw LiveRun.Stop.because("Apple's VP9 decoder stopped (\(fault)).") }
-            if let (image, time) = lock.withLock({ decoded.isEmpty ? nil : decoded.removeFirst() }) { return (image, time, frameDuration) }
+            if let fault = lock.withLock({ decodeFault }) { throw LiveRun.Stop.because("Apple's video decoder stopped (\(fault)).") }
+            if let (image, time) = lock.withLock({ decoded.count > reorderDepth ? decoded.removeFirst() : nil }) { return (image, time, frameDuration) }
             if try !step() {
                 if let decoder { VTDecompressionSessionWaitForAsynchronousFrames(decoder) }
                 return lock.withLock { decoded.isEmpty ? nil : decoded.removeFirst() }.map { ($0.0, $0.1, frameDuration) }
@@ -357,7 +368,7 @@ nonisolated final class MKVLiveInput: LiveInput, @unchecked Sendable {
     }
 
     func checkEnded() throws {
-        if let fault = lock.withLock({ decodeFault }) { throw LiveRun.Stop.because("Apple's VP9 decoder stopped (\(fault)).") }
+        if let fault = lock.withLock({ decodeFault }) { throw LiveRun.Stop.because("Apple's video decoder stopped (\(fault)).") }
     }
 
     func close() {

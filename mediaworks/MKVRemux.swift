@@ -505,6 +505,38 @@ nonisolated enum MKVRemux {
         return d.tracks.values.sorted { $0.number < $1.number }.filter { $0.type == 1 || $0.type == 2 }.map(\.codec).joined(separator: ", ")
     }
 
+    // REM  H.264 AND H.265 IN AN MKV PLAY TOO — his yes, 2026-12-11: "can you add all h.xxx?" (Star Trek TNG Season 1 is H.264
+    // REM  in MKV and would not play). The live conversion decodes them with Apple's own decoders, as it does VP9. The older
+    // REM  H.261 and H.263 are left out: Apple's frameworks have no decoder for them. The Transcode window stays VP9-only.
+    static let liveVideo: Set<String> = ["V_VP9", "V_MPEG4/ISO/AVC", "V_MPEGH/ISO/HEVC"]
+
+    /// Whether the live conversion can play this MKV: one picture Apple can decode, AAC sound or none.
+    static func canPlayLive(_ url: URL) -> Bool {
+        guard let d = try? MKVDemuxer(url), (try? d.readHeader()) != nil else { return false }
+        let v = d.tracks.values.filter { $0.type == 1 }, a = d.audioTracks
+        guard v.count == 1, liveVideo.contains(v[0].codec), v[0].codec == "V_VP9" || v[0].codecPrivate != nil else { return false }
+        return a.allSatisfy { $0.codec == "A_AAC" } && (v + a).allSatisfy { $0.packing != .unknown }
+    }
+
+    /// The decoder's description of an MKV's picture: VP9 from its first keyframe; H.264 and H.265 from the MKV's own
+    /// "avcC" / "hvcC" record (its CodecPrivate), the same record an MP4 carries.
+    static func videoFormat(_ track: MKVTrack, firstFrame: Data) throws -> CMVideoFormatDescription {
+        let atom: String, type: CMVideoCodecType
+        switch track.codec {
+        case "V_VP9": return try vp9Format(width: track.width, height: track.height, firstFrame: firstFrame)
+        case "V_MPEG4/ISO/AVC": (atom, type) = ("avcC", kCMVideoCodecType_H264)
+        case "V_MPEGH/ISO/HEVC": (atom, type) = ("hvcC", kCMVideoCodecType_HEVC)
+        default: throw MKVProblem.unsupported(track.codec)
+        }
+        guard let record = track.codecPrivate else { throw MKVProblem.broken("The MKV does not describe its picture.") }
+        let extensions = [kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms: [atom: record]] as CFDictionary
+        var format: CMVideoFormatDescription?
+        let status = CMVideoFormatDescriptionCreate(allocator: nil, codecType: type, width: Int32(track.width), height: Int32(track.height),
+                                                    extensions: extensions, formatDescriptionOut: &format)
+        guard status == noErr, let format else { throw MKVProblem.broken("The picture's description could not be made (\(status)).") }
+        return format
+    }
+
     static func canConvert(_ url: URL) -> Bool {
         guard let d = try? MKVDemuxer(url), (try? d.readHeader()) != nil else { return false }
         // REM  022: any number of AAC sound tracks (it was one at most).
