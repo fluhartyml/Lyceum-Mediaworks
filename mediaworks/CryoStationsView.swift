@@ -2,9 +2,8 @@
 //  CryoStationsView.swift
 //  mediaworks
 //
-// REM  AMBER LINE 011.05 (locked 2026-12-10): CryoTunes' stations inside the Apple Music tab, with Mediaworks' screensaver
-// REM  videos behind the song (the same AppleMusicScreen and ScreensaverPlayer as any Apple Music pick — no visualizers, no
-// REM  Tally Matrix clock). His word 2026-12-10: the tab stays "Apple Music" ("we dont own apple music"); this is a section in it.
+// REM  AMBER LINE 011.05 (locked 2026-12-10): CryoTunes' stations inside the Apple Music tab, on the same
+// REM  AppleMusicScreen as any Apple Music pick — album art, no videos or visualizers (his yes 2026-12-11), no Tally Matrix clock. His word 2026-12-10: the tab stays "Apple Music" ("we dont own apple music"); this is a section in it.
 // REM  Apple's standard parts only: a Section of NavigationLinks, then plain Lists — no homemade controls.
 
 import SwiftUI

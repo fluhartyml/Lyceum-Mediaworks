@@ -10,8 +10,8 @@
 // REM  beat) stayed an idea with a draft model only, so it isn't here.
 // REM  BEHIND A SONG (Claude's call, 11-14): Screensavers, Visualizers, or Both — Both takes turns song by song, and uses a
 // REM  visualizer whenever the Screensavers folder is empty. Both is the default, so a song shows something from the start.
-// REM  APPLE MUSIC: Apple doesn't hand its sound to apps, so a visualizer has nothing to follow — an Apple Music song gets
-// REM  a screensaver whatever the choice.
+// REM  APPLE MUSIC: Apple doesn't hand its sound to apps, so a visualizer has nothing to follow — an Apple Music song shows
+// REM  its album art whatever the choice (his yes 2026-12-11, line 037).
 // REM  THE PAGES' ARROW KEYS (modes, speed) are pickers in Settings here: a remote's arrows already move through the song.
 //
 
@@ -195,7 +195,7 @@ struct BehindSongSection: View {
             SettingPicker("Behind a song", shown: (BehindSong(rawValue: behind) ?? .both).title, selection: $behind) {
                 ForEach(BehindSong.allCases) { Text($0.title).tag($0.rawValue) }
             }
-            InfoButton("Screensavers — a video from your Screensavers folder, muted.\n\nVisualizers — moving art drawn from the song's own sound.\n\nBoth, taking turns — a screensaver for one song, a visualizer for the next; a visualizer whenever the Screensavers folder is empty.\n\nAn Apple Music song always gets a screensaver: Apple doesn't share its sound with apps, so a visualizer would have nothing to follow.")
+            InfoButton("Screensavers — a video from your Screensavers folder, muted.\n\nVisualizers — moving art drawn from the song's own sound.\n\nBoth, taking turns — a screensaver for one song, a visualizer for the next; a visualizer whenever the Screensavers folder is empty.\n\nAn Apple Music song always shows its album art instead.")
             if behind != BehindSong.screensavers.rawValue {
                 SettingPicker("Visualizer", shown: VisualizerKind.allCases.first { $0.rawValue == pick }?.title ?? "A different one each song", selection: $pick) {
                     Text("A different one each song").tag(VisualizerPick.shuffle)

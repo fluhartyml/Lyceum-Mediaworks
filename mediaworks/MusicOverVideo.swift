@@ -231,17 +231,16 @@ final class ScreensaverPlayer {
     }
     #endif
 
-    /// A song started, with the tags the library read from it. `hearable` is false for Apple Music, whose sound Apple
-    /// keeps from apps — a visualizer would have nothing to follow, so it gets a screensaver.
-    func start(info: CachedInfo?, hearable: Bool = true) {
+    /// A song started, with the tags the library read from it.
+    func start(info: CachedInfo?) {
         self.info = info
         let useVisualizer: Bool
         switch BehindSong.current {
         case .screensavers: useVisualizer = false
-        case .visualizers: useVisualizer = hearable
+        case .visualizers: useVisualizer = true
         case .both:
             turn.toggle()
-            useVisualizer = hearable && (turn || ScreensaverPairing.shared.screensavers.isEmpty)
+            useVisualizer = turn || ScreensaverPairing.shared.screensavers.isEmpty
         }
         guard useVisualizer else { next(); return }
         stop()

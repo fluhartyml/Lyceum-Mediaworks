@@ -8,8 +8,9 @@
 // REM  "sinf", bought 2006-06-05), which no player but Apple's Music app can open as a file. MusicKit's ApplicationMusicPlayer
 // REM  plays Apple Music itself — protected songs included — inside Mediaworks. (His CD plan covers the files.)
 // REM  WHICH ACCOUNT: each device's own Apple ID — Lab A and its Apple TV navyd1ver, Lab B and its Apple TV his @mac.com ID.
-// REM  THE SCREENSAVER: the same picking as a library song (MusicOverVideo.swift) — the playing song's genre, artist, album,
-// REM  year and title against his tags. Each new song picks its screensaver afresh, as a library song does.
+// REM  ALBUM ART, NO VIDEO (line 037, his yes 2026-12-11: "it doesnt want the video or visualizers and im okay with that"). On his
+// REM  Apple TV each song stopped within a second and the video behind it froze. Apple Music shows the song's album art on every
+// REM  device; videos and visualizers stay with the library's own songs.
 // REM  ONE PLAYER AT A TIME: starting Apple Music stops Mediaworks' own player (stopOthers, set per platform), and playing a
 // REM  Mediaworks file stops Apple Music (yield()).
 // REM  NEEDS ON APPLE'S SIDE: MusicKit turned on for the app ID (com.lyceum.mediaworks) in the developer account. Until then
@@ -59,8 +60,8 @@ final class AppleMusicPlayback {
     @ObservationIgnored private var quietChecks = 0
     /// The screen with the screensaver behind the song.
     var fullScreen = false
-    /// The muted screensaver behind the song (MusicOverVideo.swift).
-    let saver = ScreensaverPlayer()
+    /// The playing song's album art, from Apple.
+    private(set) var art: Artwork?
 
     /// Stops Mediaworks' own player before Apple Music starts — set by each platform's home screen.
     @ObservationIgnored var stopOthers: () -> Void = {}
@@ -240,9 +241,8 @@ final class AppleMusicPlayback {
         defer { starting = nil }
         stopOthers()
         #if !os(macOS)
-        // REM  SHARED, NOT TAKEN (line 037): the silent screensaver behind the song is this app's own player, and Apple Music plays
-        // REM  outside the app. His Apple TV, 2026-12-11, build 364: the log said "State interrupted" 0.8 s in, with the video still
-        // REM  playing. Mixing lets that video start without cutting the song off. stop() takes the sound back for Mediaworks' videos.
+        // REM  SHARED, NOT TAKEN (line 037): Apple Music plays outside the app, so Mediaworks must not hold the sound for itself. His
+        // REM  Apple TV, 2026-12-11, build 364: the log said "State interrupted" 0.8 s in. stop() takes the sound back for videos.
         try? AVAudioSession.sharedInstance().setCategory(.playback, options: .mixWithOthers)
         #endif
         pausedItself = nil
@@ -279,7 +279,7 @@ final class AppleMusicPlayback {
     func stop() {
         player.stop()
         watch?.cancel(); watch = nil
-        saver.stop()
+        art = nil
         isPlaying = false
         playingName = nil; songTitle = nil; songArtist = nil
         fullScreen = false
@@ -291,7 +291,7 @@ final class AppleMusicPlayback {
     /// A Mediaworks file is about to play — Apple Music steps aside.
     func yield() { if playingName != nil { stop() } }
 
-    /// Once a second: is it playing, and has the song changed? A new song picks its screensaver.
+    /// Once a second: is it playing, and has the song changed?
     private func keepWatching() {
         watch?.cancel()
         watch = Task { [weak self] in
@@ -322,26 +322,18 @@ final class AppleMusicPlayback {
     private func check() {
         isPlaying = player.state.playbackStatus == .playing
         noticePause()
-        guard let entry = player.queue.currentEntry, entry.id != lastEntry else { return }
+        guard let entry = player.queue.currentEntry else { return }
+        if art != entry.artwork { art = entry.artwork }     // it can arrive after the song does
+        guard entry.id != lastEntry else { return }
         lastEntry = entry.id
         songTitle = entry.title
         songArtist = entry.subtitle
-        var info = CachedInfo()
-        info.title = entry.title
-        info.artist = entry.subtitle
-        if case .song(let song)? = entry.item {
-            info.artist = song.artistName
-            info.album = song.albumTitle
-            info.genre = song.genreNames.first
-            info.year = song.releaseDate.map { Calendar.current.component(.year, from: $0) }
-        }
-        saver.start(info: info, hearable: false)   // E-014: Apple Music's sound isn't handed to apps
     }
 }
 
 // MARK: - The Apple Music page
 
-/// Stations and your playlists. Picking one plays it with a screensaver behind it.
+/// Stations and your playlists. Picking one plays it, with its album art.
 struct AppleMusicView: View {
     @State private var music = AppleMusicPlayback.shared
     @State private var term = ""
@@ -455,7 +447,7 @@ struct AppleMusicView: View {
 
 // MARK: - The song screen
 
-/// The screensaver, the song's name, and the controls.
+/// The album art, the song's name, and the controls.
 struct AppleMusicScreen: View {
     @State private var music = AppleMusicPlayback.shared
     #if os(iOS)
@@ -474,18 +466,22 @@ struct AppleMusicScreen: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
+        ZStack {
             Color.black.ignoresSafeArea()
-            if music.saver.isShowing {
-                SongBackdrop(saver: music.saver).ignoresSafeArea()
-            } else {
-                Image(systemName: "music.note")
-                    .font(.system(size: 120))
-                    .foregroundStyle(.white.opacity(0.4))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .accessibilityHidden(true)
-            }
             VStack(alignment: .leading, spacing: 16) {
+                // The art takes the room the words and buttons leave, so nothing covers it on any screen.
+                GeometryReader { room in
+                    Group {
+                        if let art = music.art {
+                            ArtworkImage(art, width: min(room.size.width, room.size.height))
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                        } else {
+                            Image(systemName: "music.note").font(.system(size: 120)).foregroundStyle(.white.opacity(0.4))
+                        }
+                    }
+                    .frame(width: room.size.width, height: room.size.height)
+                    .accessibilityHidden(true)
+                }
                 if let title = music.songTitle {
                     Text(title).font(.lyceumTitle)
                     if let artist = music.songArtist { Text(artist).font(.lyceumHeadline) }

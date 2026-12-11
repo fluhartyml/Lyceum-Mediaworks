@@ -38,7 +38,7 @@ enum AppMode: String, CaseIterable, Identifiable {
         case .commander: "Commander — two panes to copy, move, rename and delete files"
         case .theater: "Theater — play a video full size"
         case .status: "Status — the Mediaworks network: servers, devices calling in, and imports"
-        case .appleMusic: "Apple Music — your stations, CryoTunes stations and your playlists, with a screensaver behind them"
+        case .appleMusic: "Apple Music — your stations, CryoTunes stations and your playlists, with the album art"
         }
     }
 }
