@@ -212,6 +212,8 @@ final class LibraryIntake {
 
         for url in ready {
             let v = await SortValueReader.read(url)
+            // Turned off (or given another drive) in the middle of a pass: it stops here, his 2026-12-11.
+            guard isOn, self.drop == drop else { break }
             guard v.isAudio || v.isVideo else { continue }
             let trunk: SortTrunk = v.isVideo ? .video : .audio
             let trunkURL = root.appendingPathComponent(trunk.title, isDirectory: true)
