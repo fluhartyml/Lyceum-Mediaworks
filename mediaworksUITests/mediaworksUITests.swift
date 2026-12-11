@@ -1362,6 +1362,37 @@ final class mediaworksUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Test Movie A"].exists, "The player was gone on coming back")
     }
 
+    /// His 2026-12-11: on the iPhone Duo a video opens straight into Apple's full screen, and leaving it shows our six.
+    @MainActor
+    func testDuoOpensFullScreen() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "device"]
+        app.launch()
+        let movie = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Test Movie A'")).firstMatch
+        try XCTSkipUnless(movie.waitForExistence(timeout: 15), "The test movies are not on this simulator")
+        movie.tap()
+        sleep(8)
+        snapScreen("D1 Opened")
+        XCTAssertFalse(app.buttons["Thumbs Up"].exists && app.buttons["Thumbs Up"].isHittable, "The video did not open full screen")
+        checkMoving("opened")
+        let leave = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'exit full screen' OR label CONTAINS[c] 'leave full screen' OR label == 'Close' OR label == 'Done'")).firstMatch
+        for _ in 0..<3 where !(leave.exists && leave.isHittable) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+            _ = leave.waitForExistence(timeout: 2)
+        }
+        snapScreen("D2 Controls")
+        leave.tap()
+        XCTAssertTrue(app.buttons["Thumbs Up"].waitForExistence(timeout: 5), "Leaving full screen did not show our buttons")
+        sleep(3)
+        snapScreen("D3 Left full screen")
+        checkMoving("after full screen")
+        app.buttons["Next"].tap()
+        sleep(5)
+        snapScreen("D4 Next")
+        XCTAssertTrue(app.buttons["Thumbs Up"].isHittable, "Next went back to full screen")
+        checkMoving("Next")
+    }
+
     @MainActor
     func testApplesPlayer() throws {
         let app = XCUIApplication()
