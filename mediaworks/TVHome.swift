@@ -875,7 +875,7 @@ struct TVSettingsSheet: View {
                 Section("Playing a folder or playlist") {
                     Toggle("Shuffle", isOn: Binding(get: { modes.shuffle }, set: { theater.setShuffle($0) }))
                     InfoButton("Plays the folder or playlist in random order.")
-                    Picker("Repeat", selection: $modes.repeatMode) {
+                    SettingPicker("Repeat", shown: modes.repeatMode.title, selection: $modes.repeatMode) {
                         ForEach(RepeatMode.allCases) { Text($0.title).tag($0) }
                     }
                     InfoButton("Repeat One plays the same video again when it ends; Next still moves on. Repeat All starts the folder or playlist over.")
@@ -908,7 +908,7 @@ struct TVAdvancedSettings: View {
             Section("Navigation") { AdvancedNavigationToggle() }
             // REM  LISTEN MODE (his 11-14) — see TVPlayer.handle.
             Section("Listen Mode") {
-                Picker("Listen Mode", selection: $listenMode) {
+                SettingPicker("Listen Mode", shown: listenMode.title, selection: $listenMode) {
                     ForEach(ListenMode.allCases) { Text($0.title).tag($0) }
                 }
                 InfoButton("Automatic — Listen Mode comes on when a song or an audio podcast plays, and goes off when a video plays. Music videos are videos.\n\nIn Listen Mode, ◀︎ and ▶︎ go to the previous and next song, and ▲ and ▼ change the visualizer's colors. For a podcast, ◀︎ goes back 15 seconds and ▶︎ ahead 30; hold them to change episodes. The remote doesn't rate songs in this mode.\n\nOn — Listen Mode for everything.\n\nOff — the remote always works as set below: ▲ 👍, ▼ 👎, ◀︎ and ▶︎ 5 seconds back and ahead.")
@@ -981,12 +981,12 @@ struct TVEditSheet: View {
         NavigationStack {
             Form {
                 Section("005 Genre — now: \(file.info?.genre ?? "none")") {
-                    Picker("Genre", selection: Binding(get: { file.info?.genre ?? "" }, set: { send(["genre": $0]) })) {
+                    SettingPicker("Genre", shown: file.info?.genre ?? "None", selection: Binding(get: { file.info?.genre ?? "" }, set: { send(["genre": $0]) })) {
                         ForEach(genres, id: \.self) { Text($0).tag($0) }
                     }
                 }
                 Section("024 Media Kind — now: \(file.info?.mediaKind ?? "none")") {
-                    Picker("Media Kind", selection: Binding(get: { Self.kinds.first { $0.name == file.info?.mediaKind }?.code ?? "" },
+                    SettingPicker("Media Kind", shown: file.info?.mediaKind ?? "None", selection: Binding(get: { Self.kinds.first { $0.name == file.info?.mediaKind }?.code ?? "" },
                                                             set: { send(["mediaKind": $0]) })) {
                         ForEach(Self.kinds, id: \.code) { Text($0.name).tag($0.code) }
                     }

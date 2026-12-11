@@ -83,10 +83,19 @@ struct RestartServerRow: View {
         }
     }
 
+    // REM  APPLE TV: ONE MAC PER LINE — his word 2026-12-11, at his TV: "it should have a carrage return here and on the next
+    // REM  line say homelab b build 364". The other devices keep the dot.
+    /// Between this device's build and the server's.
+    #if os(tvOS)
+    static let between = "\n"
+    #else
+    static let between = " · "
+    #endif
+
     /// "This iPhone: Build 352 · HomeLAB B: Build 350"
     static func builds(here: String, mine: Int, mac: String, server: Int?, isThisMac: Bool) -> String {
         if isThisMac { return "\(here): Build \(mine)" }
-        return "\(here): Build \(mine) · \(mac): " + (server.map { "Build \($0)" } ?? "build not known")
+        return "\(here): Build \(mine)\(between)\(mac): " + (server.map { "Build \($0)" } ?? "build not known")
     }
 
     /// What the row says once the server is back.

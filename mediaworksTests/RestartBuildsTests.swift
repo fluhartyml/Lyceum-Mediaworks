@@ -13,10 +13,10 @@ import Foundation
 struct RestartBuildsTests {
     @Test func bothBuildsShowUnderTheButton() {
         #expect(RestartServerRow.builds(here: "This iPhone", mine: 352, mac: "HomeLAB B", server: 350, isThisMac: false)
-                == "This iPhone: Build 352 · HomeLAB B: Build 350")
+                == "This iPhone: Build 352\(RestartServerRow.between)HomeLAB B: Build 350")
         #expect(RestartServerRow.builds(here: "This Mac", mine: 356, mac: "HomeLAB B", server: nil, isThisMac: true) == "This Mac: Build 356")
         #expect(RestartServerRow.builds(here: "This iPad", mine: 356, mac: "HomeLAB B", server: nil, isThisMac: false)
-                == "This iPad: Build 356 · HomeLAB B: build not known")
+                == "This iPad: Build 356\(RestartServerRow.between)HomeLAB B: build not known")
     }
 
     @Test func theRowSaysWhetherTheUpdateTook() {

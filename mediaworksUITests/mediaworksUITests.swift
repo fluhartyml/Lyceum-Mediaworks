@@ -546,7 +546,7 @@ final class mediaworksUITests: XCTestCase {
         for _ in 0..<3 { remote.press(.down); usleep(500_000) }   // bring the line itself up on screen
         snap("048 Both builds", app)
         XCTAssertTrue(builds.label.hasPrefix("This Apple TV: Build "), "Reads: \(builds.label)")
-        XCTAssertTrue(builds.label.contains("· Test Mac: Build 327"), "Reads: \(builds.label)")
+        XCTAssertTrue(builds.label.contains("\nTest Mac: Build 327"), "Reads: \(builds.label)")
     }
     #endif
 
@@ -1076,6 +1076,38 @@ final class mediaworksUITests: XCTestCase {
         remote.press(.down); sleep(1); remote.press(.select); sleep(2)
         snap("3 Newest first", app)
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Sort: Newest First'")).firstMatch.exists, "The menu did not turn the day round")
+    }
+
+    // REM  HIS BUG 2026-12-11, Living Room TV, build 364: a choice in Settings opened a blank page, and Back left the app. Now a
+    // REM  menu (SettingPicker.swift): the page stays, and picking changes the row.
+    @MainActor
+    func testTVSettingsChoiceOpensAndPicks() throws {
+        guard ProcessInfo.processInfo.environment["TEST_MAC"] != nil else { throw XCTSkip("Needs the Test Mac") }
+        let app = XCUIApplication(), remote = XCUIRemote.shared
+        app.launchArguments += ["-iconBadgeAsked", "YES"]
+        app.launch()
+        let tabs = app.tabBars.firstMatch
+        XCTAssertTrue(tabs.waitForExistence(timeout: 30), "No tab bar")
+        sleep(5)
+        for _ in 0..<6 where !tabs.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists { remote.press(.up) }
+        for _ in 0..<3 { remote.press(.right); sleep(2) }
+        func open(_ page: String) {
+            let row = app.cells.matching(NSPredicate(format: "hasFocus == true AND label == %@", page)).firstMatch
+            for _ in 0..<60 where !row.exists { remote.press(.down); usleep(500_000) }
+            XCTAssertTrue(row.exists, "\(page) can't be reached")
+            remote.press(.select); sleep(3)
+        }
+        open("Advanced"); open("Music Over Video")
+        snap("F1 Music Over Video", app)
+        remote.press(.select); sleep(2)                 // the first row: Behind a song
+        snap("F2 Menu", app)
+        XCTAssertFalse(app.tables["Empty list"].exists, "A blank page")
+        remote.press(.up); sleep(1); remote.press(.up); sleep(1)   // off "Both, taking turns"
+        remote.press(.select); sleep(2)
+        snap("F3 Picked", app)
+        remote.press(.menu); sleep(2)
+        snap("F4 Back", app)
+        XCTAssertEqual(app.state, .runningForeground, "Back left the app")
     }
 
     @MainActor

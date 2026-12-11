@@ -192,12 +192,12 @@ struct BehindSongSection: View {
 
     var body: some View {
         Section {
-            Picker("Behind a song", selection: $behind) {
+            SettingPicker("Behind a song", shown: (BehindSong(rawValue: behind) ?? .both).title, selection: $behind) {
                 ForEach(BehindSong.allCases) { Text($0.title).tag($0.rawValue) }
             }
             InfoButton("Screensavers — a video from your Screensavers folder, muted.\n\nVisualizers — moving art drawn from the song's own sound.\n\nBoth, taking turns — a screensaver for one song, a visualizer for the next; a visualizer whenever the Screensavers folder is empty.\n\nAn Apple Music song always gets a screensaver: Apple doesn't share its sound with apps, so a visualizer would have nothing to follow.")
             if behind != BehindSong.screensavers.rawValue {
-                Picker("Visualizer", selection: $pick) {
+                SettingPicker("Visualizer", shown: VisualizerKind.allCases.first { $0.rawValue == pick }?.title ?? "A different one each song", selection: $pick) {
                     Text("A different one each song").tag(VisualizerPick.shuffle)
                     ForEach(VisualizerKind.allCases) { Text($0.title).tag($0.rawValue) }
                 }
@@ -224,12 +224,12 @@ private struct VisualizerChoicePickers: View {
 
     var body: some View {
         if !kind.modeNames.isEmpty {
-            Picker("\(kind.title) style", selection: $mode) {
+            SettingPicker("\(kind.title) style", shown: kind.modeNames.indices.contains(mode) ? kind.modeNames[mode] : "", selection: $mode) {
                 ForEach(kind.modeNames.indices, id: \.self) { Text(kind.modeNames[$0]).tag($0) }
             }
         }
         if !kind.speedNames.isEmpty {
-            Picker("\(kind.title) speed", selection: $speed) {
+            SettingPicker("\(kind.title) speed", shown: kind.speedNames.indices.contains(speed) ? kind.speedNames[speed] : "", selection: $speed) {
                 ForEach(kind.speedNames.indices, id: \.self) { Text(kind.speedNames[$0]).tag($0) }
             }
         }
