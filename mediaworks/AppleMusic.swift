@@ -240,9 +240,10 @@ final class AppleMusicPlayback {
         defer { starting = nil }
         stopOthers()
         #if !os(macOS)
-        // The sound is this app's before Apple Music asks for it. The Apple TV never set this; a Mediaworks video on the iPhone does.
-        try? AVAudioSession.sharedInstance().setCategory(.playback)
-        try? AVAudioSession.sharedInstance().setActive(true)
+        // REM  SHARED, NOT TAKEN (line 037): the silent screensaver behind the song is this app's own player, and Apple Music plays
+        // REM  outside the app. His Apple TV, 2026-12-11, build 364: the log said "State interrupted" 0.8 s in, with the video still
+        // REM  playing. Mixing lets that video start without cutting the song off. stop() takes the sound back for Mediaworks' videos.
+        try? AVAudioSession.sharedInstance().setCategory(.playback, options: .mixWithOthers)
         #endif
         pausedItself = nil
         queue(player)
@@ -259,6 +260,9 @@ final class AppleMusicPlayback {
             keepWatching()
         } catch {
             cannotStream = await Self.streamingProblem()
+            #if !os(macOS)
+            if playingName == nil { try? AVAudioSession.sharedInstance().setCategory(.playback) }
+            #endif
             playProblem = cannotStream ?? "\(Self.explain(error, doing: "play \(name)")) If it keeps happening, open the Music app on this device and play a song there first."
         }
     }
@@ -279,6 +283,9 @@ final class AppleMusicPlayback {
         isPlaying = false
         playingName = nil; songTitle = nil; songArtist = nil
         fullScreen = false
+        #if !os(macOS)
+        try? AVAudioSession.sharedInstance().setCategory(.playback)     // no longer shared
+        #endif
     }
 
     /// A Mediaworks file is about to play — Apple Music steps aside.
