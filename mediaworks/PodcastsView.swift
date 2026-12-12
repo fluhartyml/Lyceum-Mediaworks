@@ -72,6 +72,7 @@ struct PodcastsPage: View {
                 if let author = show.author, author != show.title { Text(author).foregroundStyle(.secondary) }
             }
             Spacer()
+            PodcastKindLabel(feed: show.feed)
             Button(action, action: run)
                 .buttonStyle(.bordered)
                 .fixedSize()
@@ -97,6 +98,29 @@ struct PodcastsPage: View {
                 problem = "The search did not work: \(error.localizedDescription)"
             }
             searching = false
+        }
+    }
+}
+
+/// "Video" or "Audio" beside a show, read from its feed once and remembered while Mediaworks runs.
+private struct PodcastKindLabel: View {
+    let feed: URL
+    @State private var isVideo: Bool?
+    @MainActor private static var known: [URL: Bool] = [:]
+
+    var body: some View {
+        Group {
+            if let isVideo {
+                Label(isVideo ? "Video" : "Audio", systemImage: isVideo ? "film" : "waveform")
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
+        }
+        .task(id: feed) {
+            if let kept = Self.known[feed] { isVideo = kept; return }
+            guard let found = await PodcastKind.isVideo(feed) else { return }
+            Self.known[feed] = found
+            isVideo = found
         }
     }
 }

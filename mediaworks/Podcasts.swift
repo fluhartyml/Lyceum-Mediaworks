@@ -50,6 +50,25 @@ nonisolated struct PodcastEpisode: Hashable, Sendable {
         if type.hasPrefix("video/") { return "mp4" }
         return type.contains("m4a") || type.contains("mp4") || type.contains("aac") ? "m4a" : "mp3"
     }
+
+    /// A video episode (MP4, M4V, MOV), not sound only.
+    var isVideo: Bool { ["mp4", "m4v", "mov"].contains(fileExtension) }
+}
+
+/// Whether a show is video or sound only — his ask 2026-12-12: "how can i tell if these podcasts are audio only?", then
+/// "yes add the audio and video labels". Apple's directory doesn't say, so the show's own feed is read and its newest
+/// episode decides. Nil when the feed can't be read or lists no episodes.
+nonisolated enum PodcastKind {
+    static func isVideo(_ feed: URL) async -> Bool? {
+        var request = URLRequest(url: feed)
+        request.timeoutInterval = 15
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let episodes = PodcastFeedReader.read(data)?.episodes, let first = episodes.first else { return nil }
+        // A feed lists newest first; a dated episode later than the first one wins.
+        let newest = episodes.max { ($0.published ?? .distantPast) < ($1.published ?? .distantPast) }
+        return (newest?.published == nil ? first : newest ?? first).isVideo
+    }
 }
 
 /// Reads a podcast feed (RSS) with Apple's own XMLParser.
