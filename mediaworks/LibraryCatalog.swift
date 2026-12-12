@@ -99,10 +99,14 @@ final class LibraryCatalog {
         // REM  MKV POSTERS, ONCE: MKVs read before MKVPicture.swift existed were saved with no picture, and an unchanged
         // REM  file is never read again (the key is path + date + size). Forget just those, one time, so the next walk
         // REM  reads their posters. His ask 2026-12-12: "finish the mkv posters".
-        let rereadKey = "mkvPostersReread1"
+        // REM  And once more for VIDEO FRAMES (2026-12-12, "yes grab a frame from the video"): every video saved with no
+        // REM  picture is read again, so it gets a frame (or its MKV poster). Sound files are left as they are.
+        let rereadKey = "videoFramesReread1"
         if !UserDefaults.standard.bool(forKey: rereadKey) {
+            let videos: Set<String> = ["mkv", "mp4", "m4v", "mov", "avi", "webm", "ts", "m2ts", "mpg", "mpeg", "wmv", "flv", "3gp"]
             infos = infos.filter { key, info in
-                !(info.thumbnail == nil && (key.components(separatedBy: "#").first ?? "").lowercased().hasSuffix(".mkv"))
+                let path = key.components(separatedBy: "#").first ?? ""
+                return !(info.thumbnail == nil && videos.contains((path as NSString).pathExtension.lowercased()))
             }
             UserDefaults.standard.set(true, forKey: rereadKey)
         }
@@ -204,7 +208,14 @@ final class LibraryCatalog {
             let read = await withTaskGroup(of: (String, CachedInfo).self) { group in
                 for item in batch {
                     let url = item.url, key = item.key
-                    group.addTask { (key, CachedInfo(await MediaInfo.read(url))) }
+                    group.addTask {
+                        var info = CachedInfo(await MediaInfo.read(url))
+                        // REM  No picture inside: a frame from the video, for the devices' cache only (VideoFrame.swift).
+                        if info.thumbnail == nil, let frame = await VideoFrame.grab(url, maxPixel: 192) {
+                            info.thumbnail = VideoFrame.data(frame, png: true)
+                        }
+                        return (key, info)
+                    }
                 }
                 return await group.reduce(into: [(String, CachedInfo)]()) { $0.append($1) }
             }
@@ -1433,7 +1444,7 @@ final class LibraryCatalog {
            let wanted = String(parts[1].dropFirst("/art/".count)).removingPercentEncoding {
             guard let url = libraryFile(wanted), FileManager.default.fileExists(atPath: url.path) else { fail("404 Not Found"); return }
             Task {
-                guard let art = await Self.artwork(of: url) else { fail("404 Not Found"); return }
+                guard let art = await Self.artworkOrFrame(of: url) else { fail("404 Not Found"); return }
                 let head = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: \(art.count)\r\nConnection: close\r\n\r\n"
                 connection.send(content: Data(head.utf8) + art, contentContext: .finalMessage, isComplete: true,
                                 completion: .contentProcessed { _ in connection.cancel() })
@@ -1532,6 +1543,13 @@ extension LibraryCatalog {
             if let data = try? await item.load(.dataValue), !data.isEmpty { return data }
         }
         return nil
+    }
+
+    /// The file's own picture, or else a frame from the video (VideoFrame.swift) — what /art/ answers with.
+    nonisolated static func artworkOrFrame(of url: URL) async -> Data? {
+        if let art = await artwork(of: url) { return art }
+        guard let frame = await VideoFrame.grab(url, maxPixel: 1920) else { return nil }
+        return VideoFrame.data(frame, png: false)
     }
 }
 
