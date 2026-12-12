@@ -71,42 +71,118 @@ private struct MovingFile: Identifiable {
     var id: String { path }
 }
 
-/// A video's cover picture beside its title: the picture built into the file (yt-dlp puts the creator's thumbnail there).
-// REM  His ask 2026-12-12 10:1x: "can you display album art for each video? … especially the subscriptions tab on my
-// REM  screen, its very dull". The picture comes from the cache every device already has (CachedInfo.thumbnail), so it
-// REM  shows on a client Mac, iPhone, iPad and Apple TV with no extra trip to the server. No picture: a film symbol.
-// REM  Decorative for VoiceOver — the title beside it already names the video.
-private struct SubscriptionCover: View {
-    let data: Data?
+// REM  BIG POSTERS IN SUBSCRIPTIONS — his asks 2026-12-12: "can you display album art for each video? … especially the
+// REM  subscriptions tab on my screen, its very dull", then "i am kind of wanting the video posters to be large almost hero
+// REM  like" and "yes do it" to: the first video of the day fills the top as a hero with its title and Play over it, the
+// REM  rest are big 16:9 cards below — as Apple's TV app does.
+// REM  The picture is the one built into the file (yt-dlp puts the creator's thumbnail there; an MKV's is read by
+// REM  MKVPicture.swift). The cache's 96 px icon shows at once; the full-size picture then comes from the Mac holding the
+// REM  file (/art/), because the icon stretched to a hero is a blur (his "the album art is fuzzy", 2026-10-27).
 
-    #if os(tvOS)
-    private let width: CGFloat = 192
-    #else
-    private let width: CGFloat = 96
-    #endif
+/// Full-size subscription pictures already fetched, so scrolling back never asks the Mac twice.
+@MainActor
+private enum SubscriptionArt {
+    private static var kept: [String: Data] = [:]
+    private static var missing: Set<String> = []
+
+    static func load(_ path: String) async -> Data? {
+        if let data = kept[path] { return data }
+        if missing.contains(path) { return nil }
+        let data = await fetch(path)
+        if let data { kept[path] = data } else { missing.insert(path) }
+        if kept.count > 200 { kept.removeAll() }
+        return data
+    }
+
+    private static func fetch(_ path: String) async -> Data? {
+        #if os(macOS)
+        // This Mac's own library: read the file. Another Mac's: ask it for /art/, as the iPhone does.
+        guard let host = LyceumPlace.holder(of: path) else {
+            guard let url = LibraryCatalog.shared.libraryRoot?.appending(path: path) else { return nil }
+            return await LibraryCatalog.artwork(of: url)
+        }
+        guard let media = await LibraryPartner.shared.mediaURL(path, on: host),
+              let url = URL(string: media.absoluteString.replacingOccurrences(of: "/media/", with: "/art/")) else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200, NSImage(data: data) != nil else { return nil }
+        return data
+        #else
+        return await MacLibrary.artwork(path)
+        #endif
+    }
+}
+
+/// A video's picture, filling whatever frame it is given (16:9 by default). No picture: a film symbol.
+// REM  Decorative for VoiceOver — the title beside or over it already names the video.
+private struct SubscriptionCover: View {
+    let path: String
+    let icon: Data?
+    @State private var full: Data?
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 6)
+        Rectangle()
             .fill(.quaternary)
+            .aspectRatio(16 / 9, contentMode: .fit)
             .overlay {
                 if let image {
                     image.resizable().scaledToFill()
                 } else {
-                    Image(systemName: "film").font(.system(size: width * 0.25)).foregroundStyle(.secondary)
+                    Image(systemName: "film").font(.largeTitle).foregroundStyle(.secondary)
                 }
             }
-            .frame(width: width, height: width * 9 / 16)
-            .clipShape(.rect(cornerRadius: 6))
+            .clipped()
             .accessibilityHidden(true)
+            .task(id: path) { full = await SubscriptionArt.load(path) }
     }
 
     private var image: Image? {
-        guard let data else { return nil }
+        guard let data = full ?? icon else { return nil }
         #if os(macOS)
         return NSImage(data: data).map { Image(nsImage: $0) }
         #else
         return UIImage(data: data).map { Image(uiImage: $0) }
         #endif
+    }
+}
+
+/// The hero: the day's first video, its picture wide across the top with the title and Play over it.
+private struct SubscriptionHero<Actions: View>: View {
+    let path: String
+    let icon: Data?
+    let title: String
+    let detail: String?
+    let play: () -> Void
+    @ViewBuilder let actions: () -> Actions
+
+    #if os(tvOS)
+    private let maxWidth: CGFloat = 1200
+    #else
+    private let maxWidth: CGFloat = 900
+    #endif
+
+    var body: some View {
+        SubscriptionCover(path: path, icon: icon)
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(title).font(.lyceumHeadline).lineLimit(3)
+                    if let detail { Text(detail).font(.lyceumBody).lineLimit(1) }
+                    HStack(spacing: 12) {
+                        Button(action: play) { Label("Play", systemImage: "play.fill") }
+                            .buttonStyle(.borderedProminent)
+                            .accessibilityIdentifier("heroPlay")
+                        actions()
+                    }
+                }
+                .foregroundStyle(.white)
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // REM  Contrast for the white text over any picture (his rule: Claude's text pops).
+                .background(LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom))
+            }
+            .clipShape(.rect(cornerRadius: 14))
+            .frame(maxWidth: maxWidth)
     }
 }
 
@@ -188,6 +264,13 @@ private struct SubscriptionDayList: View {
     @State private var landing: String?
 
     private var day: SubscriptionDay? { library.snapshot?.subscriptions?.days.first { $0.name == name } }
+    #if os(tvOS)
+    private static let heroWidth: CGFloat = 1200
+    private static let cardWidth: CGFloat = 640
+    #else
+    private static let heroWidth: CGFloat = 900
+    private static let cardWidth: CGFloat = 560
+    #endif
     @AppStorage(SubscriptionOrder.key) private var newestFirst = false
     private var paths: [String] {
         guard let day, let feed = library.snapshot?.subscriptions else { return [] }
@@ -220,8 +303,12 @@ private struct SubscriptionDayList: View {
                         // REM  028 and 029, decided by his line 013 ("apple Human Interface Guidelines superceed me"): a row is just the video.
                         // REM  Move to Folder and Delete are swipe actions and press-and-hold choices on iPhone and iPad, as in Mail, and
                         // REM  press-and-hold choices on the Apple TV. They were two buttons on every row.
-                        HStack(spacing: 12) {
-                        SubscriptionCover(data: file.info?.thumbnail)
+                        // REM  BIG POSTERS (his 2026-12-12): the picture above each row, the first one hero-wide. The row under it stays
+                        // REM  the same FileLink, so playing, swipes, press-and-hold and Apple TV focus are unchanged.
+                        VStack(alignment: .leading, spacing: 10) {
+                        SubscriptionCover(path: path, icon: file.info?.thumbnail)
+                            .clipShape(.rect(cornerRadius: path == paths.first ? 14 : 10))
+                            .frame(maxWidth: path == paths.first ? Self.heroWidth : Self.cardWidth, alignment: .leading)
                         VStack(alignment: .leading, spacing: 4) {
                             #if os(tvOS)
                             FileLink(path: path, fallback: file, queue: paths, showsCheckbox: false, focus: $focused, onLeave: { land(after: path) }, watch: watchChoice(path))
@@ -345,30 +432,45 @@ struct MacSubscriptionsView: View {
                         .disabled(!TVRemote.shared.isAllowed)
                         .lyceumHelp(TVRemote.shared.offReason ?? "Play on Apple TV — this day's videos in order")
                     }
-                    List(day.paths, id: \.self, selection: $chosen) { path in
-                        HStack(spacing: 12) {
-                            SubscriptionCover(data: catalog.snapshot?.file(at: path)?.info?.thumbnail)
-                            Text(title(path)).lineLimit(3)
-                            Spacer()
-                            WatchMark(state: PlayedMarks.shared.state(path, length: catalog.snapshot?.file(at: path)?.info?.length))
-                            Button { play(path, in: day) } label: { Image(systemName: "play.fill") }
-                                .accessibilityLabel("Play")
-                                .lyceumHelp("Play — from this video to the end of the day's list")
-                            Button { moving = MovingFile(path: path) } label: { Image(systemName: "folder") }
-                                .accessibilityLabel("Move to Folder")
-                                .lyceumHelp("Move to Folder — keep this video in a folder you choose")
-                            Button(role: .destructive) { trash(path) } label: { Image(systemName: "trash") }
-                                .accessibilityLabel("Delete")
-                                .lyceumHelp("Delete — move this video to the library's Trash")
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 24) {
+                            if let first = day.paths.first {
+                                SubscriptionHero(path: first, icon: catalog.snapshot?.file(at: first)?.info?.thumbnail,
+                                                 title: title(first), detail: detail(first), play: { play(first, in: day) }) {
+                                    cardButtons(first)
+                                        .buttonStyle(.bordered)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .contextMenu { videoMenu(first, in: day) }
+                                // REM  THE SAME MENU AS ACCESSIBILITY ACTIONS — his ask 2026-12-09 (AccessibleMenu.swift).
+                                .accessibilityActions { videoMenu(first, in: day) }
+                            }
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 260, maximum: 420), spacing: 20, alignment: .top)],
+                                      alignment: .leading, spacing: 24) {
+                                ForEach(day.paths.dropFirst(), id: \.self) { path in
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        Button { play(path, in: day) } label: {
+                                            SubscriptionCover(path: path, icon: catalog.snapshot?.file(at: path)?.info?.thumbnail)
+                                                .clipShape(.rect(cornerRadius: 10))
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel("Play \(title(path))")
+                                        .lyceumHelp("Play — from this video to the end of the day's list")
+                                        Text(title(path)).lineLimit(3)
+                                        HStack(spacing: 12) {
+                                            WatchMark(state: PlayedMarks.shared.state(path, length: catalog.snapshot?.file(at: path)?.info?.length))
+                                            Spacer()
+                                            cardButtons(path)
+                                                .buttonStyle(.borderless)
+                                        }
+                                    }
+                                    .contextMenu { videoMenu(path, in: day) }
+                                    .accessibilityActions { videoMenu(path, in: day) }
+                                }
+                            }
                         }
-                        .buttonStyle(.borderless)
+                        .padding(.bottom, 16)
                     }
-                    .contextMenu(forSelectionType: String.self) { paths in
-                        videoMenu(paths.first, in: day)
-                    } primaryAction: { paths in play(paths.first, in: day) }
-                    // REM  THE SAME MENU AS ACCESSIBILITY ACTIONS on the selected rows — his ask 2026-12-09 (AccessibleMenu.swift).
-                    .accessibilityActions { videoMenu(chosen, in: day) }
-                    .onDeleteCommand { if let chosen { trash(chosen) } }
                 } else if feed == nil {
                     ContentUnavailableView("No Subscriptions Folder", systemImage: "play.square.stack",
                                            description: Text("On the Mac that holds your library, choose it in Settings → General → Subscriptions.").font(.lyceumBody))
@@ -397,6 +499,25 @@ struct MacSubscriptionsView: View {
         .alert("Subscriptions", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button("OK") { problem = nil }
         } message: { Text(problem ?? "") }
+    }
+
+    /// Play, Move to Folder and Delete for one video — on its card, and on the hero beside Play.
+    @ViewBuilder private func cardButtons(_ path: String) -> some View {
+        Button { moving = MovingFile(path: path) } label: { Image(systemName: "folder") }
+            .accessibilityLabel("Move to Folder")
+            .lyceumHelp("Move to Folder — keep this video in a folder you choose")
+        Button(role: .destructive) { trash(path) } label: { Image(systemName: "trash") }
+            .accessibilityLabel("Delete")
+            .lyceumHelp("Delete — move this video to the library's Trash")
+    }
+
+    /// The hero's second line: the channel (the part of the file name before " - ") and the length.
+    private func detail(_ path: String) -> String? {
+        let file = catalog.snapshot?.file(at: path)
+        let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+        let channel = file?.info?.artist ?? name.components(separatedBy: " - ").first.flatMap { $0 == name ? nil : $0 }
+        let length = file?.info?.length.map { Duration.seconds($0).formatted(.time(pattern: $0 >= 3600 ? .hourMinuteSecond : .minuteSecond)) }
+        return [channel, length].compactMap { $0 }.joined(separator: " · ").nilIfEmpty
     }
 
     /// The right-click menu for one video of a day — also its accessibility actions.

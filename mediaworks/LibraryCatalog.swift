@@ -96,6 +96,16 @@ final class LibraryCatalog {
     private init() {
         if let data = try? Data(contentsOf: Self.infosURL),
            let saved = try? LibraryCache.decoder.decode([String: CachedInfo].self, from: data) { infos = saved }
+        // REM  MKV POSTERS, ONCE: MKVs read before MKVPicture.swift existed were saved with no picture, and an unchanged
+        // REM  file is never read again (the key is path + date + size). Forget just those, one time, so the next walk
+        // REM  reads their posters. His ask 2026-12-12: "finish the mkv posters".
+        let rereadKey = "mkvPostersReread1"
+        if !UserDefaults.standard.bool(forKey: rereadKey) {
+            infos = infos.filter { key, info in
+                !(info.thumbnail == nil && (key.components(separatedBy: "#").first ?? "").lowercased().hasSuffix(".mkv"))
+            }
+            UserDefaults.standard.set(true, forKey: rereadKey)
+        }
         if let data = try? Data(contentsOf: Self.marksURL), let marks = try? LibraryCache.decoder.decode(Marks.self, from: data) {
             unchecked = marks.unchecked
             playlists = marks.playlists
