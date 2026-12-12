@@ -71,6 +71,45 @@ private struct MovingFile: Identifiable {
     var id: String { path }
 }
 
+/// A video's cover picture beside its title: the picture built into the file (yt-dlp puts the creator's thumbnail there).
+// REM  His ask 2026-12-12 10:1x: "can you display album art for each video? … especially the subscriptions tab on my
+// REM  screen, its very dull". The picture comes from the cache every device already has (CachedInfo.thumbnail), so it
+// REM  shows on a client Mac, iPhone, iPad and Apple TV with no extra trip to the server. No picture: a film symbol.
+// REM  Decorative for VoiceOver — the title beside it already names the video.
+private struct SubscriptionCover: View {
+    let data: Data?
+
+    #if os(tvOS)
+    private let width: CGFloat = 192
+    #else
+    private let width: CGFloat = 96
+    #endif
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 6)
+            .fill(.quaternary)
+            .overlay {
+                if let image {
+                    image.resizable().scaledToFill()
+                } else {
+                    Image(systemName: "film").font(.system(size: width * 0.25)).foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: width, height: width * 9 / 16)
+            .clipShape(.rect(cornerRadius: 6))
+            .accessibilityHidden(true)
+    }
+
+    private var image: Image? {
+        guard let data else { return nil }
+        #if os(macOS)
+        return NSImage(data: data).map { Image(nsImage: $0) }
+        #else
+        return UIImage(data: data).map { Image(uiImage: $0) }
+        #endif
+    }
+}
+
 #if !os(macOS)
 /// iPhone, iPad and Apple TV: the days, newest first.
 struct SubscriptionsList: View {
@@ -181,6 +220,8 @@ private struct SubscriptionDayList: View {
                         // REM  028 and 029, decided by his line 013 ("apple Human Interface Guidelines superceed me"): a row is just the video.
                         // REM  Move to Folder and Delete are swipe actions and press-and-hold choices on iPhone and iPad, as in Mail, and
                         // REM  press-and-hold choices on the Apple TV. They were two buttons on every row.
+                        HStack(spacing: 12) {
+                        SubscriptionCover(data: file.info?.thumbnail)
                         VStack(alignment: .leading, spacing: 4) {
                             #if os(tvOS)
                             FileLink(path: path, fallback: file, queue: paths, showsCheckbox: false, focus: $focused, onLeave: { land(after: path) }, watch: watchChoice(path))
@@ -194,6 +235,7 @@ private struct SubscriptionDayList: View {
                             FileLink(path: path, fallback: file, queue: paths, showsCheckbox: false, focus: $focused, onLeave: { land(after: path) }, watch: watchChoice(path), delete: { trash(path) })
                             #endif
                             WatchMark(state: PlayedMarks.shared.state(path, length: file.info?.length))
+                        }
                         }
                         #if os(iOS)
                         // As in Mail and Podcasts: swipe right for the mark.
@@ -305,6 +347,7 @@ struct MacSubscriptionsView: View {
                     }
                     List(day.paths, id: \.self, selection: $chosen) { path in
                         HStack(spacing: 12) {
+                            SubscriptionCover(data: catalog.snapshot?.file(at: path)?.info?.thumbnail)
                             Text(title(path)).lineLimit(3)
                             Spacer()
                             WatchMark(state: PlayedMarks.shared.state(path, length: catalog.snapshot?.file(at: path)?.info?.length))
