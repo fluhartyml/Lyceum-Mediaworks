@@ -177,9 +177,13 @@ private struct SubscriptionHero<Actions: View>: View {
                 }
                 .foregroundStyle(.white)
                 .padding(20)
+                .padding(.top, 40)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                // REM  Contrast for the white text over any picture (his rule: Claude's text pops).
-                .background(LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom))
+                // REM  Contrast for the white text over any picture (his rule: Claude's text pops). YouTube thumbnails carry
+                // REM  their own big lettering, so the band goes nearly solid under the title (seen on 375, 2026-12-12).
+                .background(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.8), location: 0.35),
+                                                   .init(color: .black.opacity(0.9), location: 1)],
+                                           startPoint: .top, endPoint: .bottom))
             }
             .clipShape(.rect(cornerRadius: 14))
             .frame(maxWidth: maxWidth)
