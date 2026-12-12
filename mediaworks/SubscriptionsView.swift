@@ -99,7 +99,7 @@ private enum SubscriptionArt {
         // This Mac's own library: read the file. Another Mac's: ask it for /art/, as the iPhone does.
         guard let host = LyceumPlace.holder(of: path) else {
             guard let url = LibraryCatalog.shared.libraryRoot?.appending(path: path) else { return nil }
-            return await LibraryCatalog.artwork(of: url)
+            return await LibraryCatalog.artworkOrFrame(of: url)
         }
         guard let media = await LibraryPartner.shared.mediaURL(path, on: host),
               let url = URL(string: media.absoluteString.replacingOccurrences(of: "/media/", with: "/art/")) else { return nil }
@@ -404,7 +404,10 @@ struct MacSubscriptionsView: View {
     }
 
     var body: some View {
-        NavigationSplitView {
+        // REM  NO NESTED SPLIT VIEW — the empty strip he saw on 375 (2026-12-12, "yes fix the empty strip"). Inside the main
+        // REM  window's sidebar, a NavigationSplitView counted that sidebar's width twice, so the videos started 320 points too
+        // REM  far right. The days and the videos now sit side by side, with the same list and the same width.
+        HStack(spacing: 0) {
             List(feed?.days ?? [], selection: $selected) { day in
                 HStack {
                     Label(day.title, systemImage: "calendar")
@@ -417,8 +420,9 @@ struct MacSubscriptionsView: View {
                     Button("Mark All as New") { for path in day.paths { PlayedMarks.shared.set(path, watched: false) } }
                 }
             }
-            .navigationSplitViewColumnWidth(min: 320, ideal: 360)
-        } detail: {
+            .listStyle(.sidebar)
+            .frame(width: 320)
+            Divider()
             VStack(alignment: .leading, spacing: 12) {
                 if let feed { RefreshStatus(feed: feed) }
                 if let day {
@@ -483,6 +487,7 @@ struct MacSubscriptionsView: View {
                 }
             }
             .padding(16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .sheet(isPresented: $showingPodcasts) { MacPodcasts() }
         .toolbar {
