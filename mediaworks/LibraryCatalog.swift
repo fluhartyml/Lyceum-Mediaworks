@@ -1515,6 +1515,7 @@ final class LibraryCatalog {
 extension LibraryCatalog {
     /// The picture embedded in a media file, untouched — the bytes the file carries.
     nonisolated static func artwork(of url: URL) async -> Data? {
+        if MKVPicture.isMKV(url) { return MKVPicture.read(url) }
         let asset = AVURLAsset(url: url)
         guard let items = try? await asset.load(.commonMetadata) else { return nil }
         for item in AVMetadataItem.metadataItems(from: items, filteredByIdentifier: .commonIdentifierArtwork) {
