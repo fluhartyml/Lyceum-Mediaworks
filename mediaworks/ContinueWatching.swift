@@ -128,10 +128,12 @@ struct ContinueWatchingRow: View {
     let snapshot: LibrarySnapshot?
     let play: (_ path: String, _ queue: [String]) -> Void
 
+    // REM  PICTURE TWICE AS BIG, TEXT AS IS — his ask 2026-12-12 on the living room Apple TV: "why is it blurry? and can the
+    // REM  text stay as is but the image be 2x?" The cards are twice as wide (was 380 / 200); the font is unchanged.
     #if os(tvOS)
-    private let width: CGFloat = 380, gap: CGFloat = 48
+    private let width: CGFloat = 760, gap: CGFloat = 48
     #else
-    private let width: CGFloat = 200, gap: CGFloat = 14
+    private let width: CGFloat = 400, gap: CGFloat = 14
     #endif
 
     var body: some View {
@@ -140,7 +142,7 @@ struct ContinueWatchingRow: View {
             LazyHStack(alignment: .top, spacing: gap) {
                 ForEach(paths, id: \.self) { path in
                     if let file = snapshot?.file(at: path) {
-                        Button { play(path, paths) } label: { card(file, at: PlayPositions.shared.place(path)?.seconds ?? 0) }
+                        Button { play(path, paths) } label: { card(file, path: path, at: PlayPositions.shared.place(path)?.seconds ?? 0) }
                             #if os(tvOS)
                             .buttonStyle(.card)
                             #else
@@ -159,12 +161,12 @@ struct ContinueWatchingRow: View {
         .scrollClipDisabled()
     }
 
-    private func card(_ file: CachedFile, at seconds: Double) -> some View {
+    private func card(_ file: CachedFile, path: String, at seconds: Double) -> some View {
         let length = file.info?.length ?? 0
         return VStack(alignment: .leading, spacing: 8) {
             Color.secondary.opacity(0.15)
                 .aspectRatio(16 / 9, contentMode: .fit)
-                .overlay { picture(file.info?.thumbnail) }
+                .overlay { SharpPicture(path: path, icon: file.info?.thumbnail) }
                 .clipShape(.rect(cornerRadius: 10))
             if length > seconds { ProgressView(value: seconds, total: length).accessibilityHidden(true) }
             Text(file.info?.title ?? (file.name as NSString).deletingPathExtension).lineLimit(2).multilineTextAlignment(.leading)
@@ -179,13 +181,30 @@ struct ContinueWatchingRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private func picture(_ data: Data?) -> some View {
-        #if os(macOS)
-        if let image = data.flatMap(NSImage.init(data:)) { Image(nsImage: image).resizable().scaledToFit() } else { blank }
-        #else
-        if let image = data.flatMap(UIImage.init(data:)) { Image(uiImage: image).resizable().scaledToFit() } else { blank }
-        #endif
+}
+
+/// The card's picture: the cache's small icon at once, then the full-size one from the Mac holding the file.
+// REM  It was blurry because the card stretched the cache's 96 px icon (his catch, 2026-12-12). Same source as the
+// REM  Subscriptions posters (SubscriptionArt in SubscriptionsView.swift): the file's own picture, or a frame from it.
+// Also the video preview in front of each file in a folder (LibraryFromMac.swift, CachedFileRow).
+struct SharpPicture: View {
+    let path: String
+    let icon: Data?
+    @State private var full: Data?
+
+    var body: some View {
+        Group {
+            if let image { image.resizable().scaledToFit() } else { Image(systemName: "film").font(.largeTitle).foregroundStyle(.secondary) }
+        }
+        .task(id: path) { full = await SubscriptionArt.load(path) }
     }
 
-    private var blank: some View { Image(systemName: "film").font(.largeTitle).foregroundStyle(.secondary) }
+    private var image: Image? {
+        guard let data = full ?? icon else { return nil }
+        #if os(macOS)
+        return NSImage(data: data).map { Image(nsImage: $0) }
+        #else
+        return UIImage(data: data).map { Image(uiImage: $0) }
+        #endif
+    }
 }

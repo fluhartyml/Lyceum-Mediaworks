@@ -1394,6 +1394,8 @@ struct FileLink: View {
     var delete: (() -> Void)? = nil
     /// Move Up and Move Down, in a folder (FolderOrder.swift).
     var step: RowStep? = nil
+    /// The video preview in front of the title; off where a bigger picture already sits above the row (Subscriptions).
+    var showsPreview = true
     @Environment(MacLibrary.self) private var library
 
     private var file: CachedFile { library.snapshot?.file(at: path) ?? fallback }
@@ -1431,7 +1433,7 @@ struct FileLink: View {
             }
             Button { play() } label: {
                 HStack(spacing: 14) {
-                    CachedFileRow(file: file)
+                    CachedFileRow(file: file, path: path, preview: showsPreview)
                     Spacer()
                 }
                 // REM  UNCHECKED = NOT SYNCHRONIZED (PL9) — dimmed; skipped when a list plays; played on purpose, it is checked first.
@@ -1514,7 +1516,7 @@ struct FileLink: View {
                 CachedFileView(path: path, fallback: fallback, queue: queue)
             } label: {
                 HStack {
-                    CachedFileRow(file: file)
+                    CachedFileRow(file: file, path: path, preview: showsPreview)
                         .opacity(file.isMedia && !file.isChecked ? 0.45 : 1)
                     Spacer()
                     if library.sync.hasCopy(path, size: file.size) {
@@ -1556,11 +1558,31 @@ private struct FocusedPath: ViewModifier {
 
 private struct CachedFileRow: View {
     let file: CachedFile
+    let path: String
+    var preview = true
+
+    // REM  A VIDEO PREVIEW IN FRONT OF EACH VIDEO — his ask 2026-12-12: "add the preview the size of continue watching is
+    // REM  right now ... in front of each video", sharp. 16:9 at Continue Watching's width before it doubled (380 / 200),
+    // REM  the full-size picture from the Mac (SharpPicture). Songs and other files keep the small square icon.
+    #if os(tvOS)
+    private let previewWidth: CGFloat = 380
+    #else
+    private let previewWidth: CGFloat = 200
+    #endif
 
     var body: some View {
         HStack(spacing: 12) {
-            CachedPicture(data: file.info?.thumbnail, isVideo: file.isVideo)
-                .frame(width: 44, height: 44)
+            if preview, file.isVideo {
+                Color.secondary.opacity(0.15)
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .overlay { SharpPicture(path: path, icon: file.info?.thumbnail) }
+                    .clipShape(.rect(cornerRadius: 10))
+                    .frame(width: previewWidth)
+                    .accessibilityHidden(true)
+            } else {
+                CachedPicture(data: file.info?.thumbnail, isVideo: file.isVideo)
+                    .frame(width: 44, height: 44)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(file.info?.title ?? file.name)
                 if let line = [file.info?.artist ?? file.info?.show, file.info?.year.map(String.init)]

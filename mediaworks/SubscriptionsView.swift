@@ -80,8 +80,9 @@ private struct MovingFile: Identifiable {
 // REM  file (/art/), because the icon stretched to a hero is a blur (his "the album art is fuzzy", 2026-10-27).
 
 /// Full-size subscription pictures already fetched, so scrolling back never asks the Mac twice.
+// Also used by Continue Watching (ContinueWatching.swift).
 @MainActor
-private enum SubscriptionArt {
+enum SubscriptionArt {
     private static var kept: [String: Data] = [:]
     private static var missing: Set<String> = []
 
@@ -315,7 +316,7 @@ private struct SubscriptionDayList: View {
                             .frame(maxWidth: path == paths.first ? Self.heroWidth : Self.cardWidth, alignment: .leading)
                         VStack(alignment: .leading, spacing: 4) {
                             #if os(tvOS)
-                            FileLink(path: path, fallback: file, queue: paths, showsCheckbox: false, focus: $focused, onLeave: { land(after: path) }, watch: watchChoice(path))
+                            FileLink(path: path, fallback: file, queue: paths, showsCheckbox: false, focus: $focused, onLeave: { land(after: path) }, watch: watchChoice(path), showsPreview: false)
                                 // REM  EACH BUTTON TAKES FOCUS BY ITSELF. With the list's own style the whole row is one button on Apple TV:
                                 // REM  pressing left never reached the checkbox's side of the row (found in the simulator, 2026-12-07).
                                 .buttonStyle(.bordered)
@@ -323,7 +324,7 @@ private struct SubscriptionDayList: View {
                                 .focusSection()
                                 .defaultFocus($focused, path, priority: .userInitiated)
                             #else
-                            FileLink(path: path, fallback: file, queue: paths, showsCheckbox: false, focus: $focused, onLeave: { land(after: path) }, watch: watchChoice(path), delete: { trash(path) })
+                            FileLink(path: path, fallback: file, queue: paths, showsCheckbox: false, focus: $focused, onLeave: { land(after: path) }, watch: watchChoice(path), delete: { trash(path) }, showsPreview: false)
                             #endif
                             WatchMark(state: PlayedMarks.shared.state(path, length: file.info?.length))
                         }
