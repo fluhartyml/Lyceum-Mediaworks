@@ -563,37 +563,25 @@ enum TagWriter {
 // MARK: - Getting a picture ready to save
 
 /// Every picture that comes in — chosen, found, dropped — passes through here before it is saved.
-// REM  CAPPED AT 2000 PIXELS ON THE LONG SIDE — his call, 2026-10-08: "yes cap it at 2000 pixels", after asking
-// REM  "does it need to resize the image to make it portable? so it doesnt break the video file?" It never breaks
-// REM  the video (the picture has its own slot; the first real save matched frame for frame), but a huge picture
-// REM  adds its full size to every file it goes into and some players balk at it. 2000 px stays sharp on a 4K TV.
-// REM  Bigger → shrunk and saved as a JPEG at quality 0.9. Smaller PNG/JPEG → kept exactly as is. Anything else
-// REM  (HEIC, WebP…) → JPEG.
+// REM  NEVER MAKE HIS PICTURE SMALLER — his word, 2026-12-11: "well dont let media works make the source images smaller",
+// REM  and 2026-12-13: "remove the cap". The old 2000-pixel cap (2026-10-08) was Claude's suggestion, not his rule; it is gone.
+// REM  PNG/JPEG → saved byte for byte, any size. Anything else (HEIC, WebP…) can't go in a video's picture slot, so it is
+// REM  rewritten as a PNG at full size: lossless, nothing shrunk. Do not add a size cap or a lossy re-encode back.
 enum PicturePrep {
-    static let longestSide = 2000
-
     static func prepare(_ data: Data) -> (data: Data, isPNG: Bool, image: CGImage)? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
         let type = CGImageSourceGetType(source) as String?
-        if max(image.width, image.height) > longestSide {
-            guard let small = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceThumbnailMaxPixelSize: longestSide,
-                kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary),
-                  let jpeg = jpeg(small) else { return nil }
-            return (jpeg, false, small)
-        }
         if type == UTType.png.identifier { return (data, true, image) }
         if type == UTType.jpeg.identifier { return (data, false, image) }
-        guard let jpeg = jpeg(image) else { return nil }
-        return (jpeg, false, image)
+        guard let png = png(image) else { return nil }
+        return (png, true, image)
     }
 
-    private static func jpeg(_ image: CGImage) -> Data? {
+    private static func png(_ image: CGImage) -> Data? {
         let out = NSMutableData()
-        guard let dest = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+        guard let dest = CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, image, nil)
         return CGImageDestinationFinalize(dest) ? out as Data : nil
     }
 }
