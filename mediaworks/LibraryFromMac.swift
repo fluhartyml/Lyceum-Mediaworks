@@ -760,7 +760,6 @@ private struct CachedFolderList: View {
     // Long press on a playlist row (his catch 2026-12-13): the playlist being renamed, saved as new, or deleted.
     @State private var renamingList: String?
     @State private var savingList: String?
-    @State private var deletingList: String?
     @State private var listName = ""
     @AppStorage(AdvancedNavigation.key) private var advancedNav = false
     // REM  KEEP YOUR PLACE AFTER TRASH OR MOVE — his catch, 2026-10-28: "after deleting or moving to trash it looses your
@@ -935,7 +934,8 @@ private struct CachedFolderList: View {
                             }
                         }
                         if macBuild(LibraryCache.deletePlaylistBuild) {
-                            Button(role: .destructive) { deletingList = name } label: { Label("Delete Playlist…", systemImage: "trash") }
+                            // REM  NO "ARE YOU SURE" — his word 2026-12-13 ("i dont want to move to the trsh" popup): choosing Delete IS the answer.
+                            Button(role: .destructive) { library.send(CacheRequest(op: .deletePlaylist, path: name)) } label: { Label("Delete Playlist", systemImage: "trash") }
                         }
                     }
                 }
@@ -1044,14 +1044,6 @@ private struct CachedFolderList: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Everything in \(savingList ?? "Thumbs Up") becomes a playlist with this name. The next 👍 starts a new Thumbs Up.")
-        }
-        .alert("Delete “\(deletingList ?? "")”?", isPresented: Binding(get: { deletingList != nil }, set: { if !$0 { deletingList = nil } })) {
-            Button("Delete", role: .destructive) {
-                if let old = deletingList { library.send(CacheRequest(op: .deletePlaylist, path: old)) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Your Mac moves the playlist's file to the library's Trash. The media files in it are not touched.")
         }
     }
 
@@ -1245,7 +1237,6 @@ private struct PlaylistList: View {
     @Environment(MacLibrary.self) private var library
     @State private var renaming = false
     @State private var saving = false
-    @State private var deleting = false
     @State private var newName = ""
     @Environment(\.dismiss) private var dismiss
 
@@ -1308,7 +1299,9 @@ private struct PlaylistList: View {
                     Text("Your Mac needs Mediaworks build \(LibraryCache.uncheckAllBuild) or newer to uncheck a whole playlist.")
                         .foregroundStyle(.secondary)
                 }
-                Button(role: .destructive) { deleting = true } label: { Label("Delete Playlist…", systemImage: "trash") }
+                // REM  NO "ARE YOU SURE" — his word 2026-12-13: Delete instantly is on and this asked again. Choosing Delete IS the answer
+                // REM  (as for files, his 2026-12-09 "redundand are you sure"). Only the playlist goes; its media files are not touched.
+                Button(role: .destructive) { library.send(CacheRequest(op: .deletePlaylist, path: name)); dismiss() } label: { Label("Delete Playlist", systemImage: "trash") }
                     .disabled(!macCanDelete)
                 if !macCanDelete {
                     Text("Your Mac needs Mediaworks build \(LibraryCache.deletePlaylistBuild) or newer to delete a playlist.")
@@ -1346,15 +1339,6 @@ private struct PlaylistList: View {
             Text(LibraryCache.isThumbsUp(name)
                  ? "Renaming \(name) saves it as its own playlist. The next 👍 of that kind starts a new one."
                  : "Your Mac renames the playlist and its file.")
-        }
-        .alert("Delete “\(name)”?", isPresented: $deleting) {
-            Button("Delete", role: .destructive) {
-                library.send(CacheRequest(op: .deletePlaylist, path: name))
-                dismiss()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Your Mac moves the playlist's file to the library's Trash. The media files in it are not touched.")
         }
         .alert("Save as New Playlist", isPresented: $saving) {
             TextField("Playlist name", text: $newName)

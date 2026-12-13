@@ -54,7 +54,6 @@ struct HybridLibraryView: View {
     // REM  HIS WORD, 2026-10-13: "yes right click to rename on the mac" — the same rename the TV's Rename… row sends (PL2).
     @State private var renaming: String?
     @State private var newName = ""
-    @State private var deletingPlaylist: String?
     /// The files waiting for a name for their new watchlist (A-041).
     @State private var watchlistFor: Set<String>?
     /// The files waiting for a folder (line 032).
@@ -128,7 +127,8 @@ struct HybridLibraryView: View {
                                 .tag(Place.playlist(name))
                                 .accessibleContextMenu {
                                     Button("Rename…") { newName = name; renaming = name }
-                                    Button("Delete Playlist…", role: .destructive) { deletingPlaylist = name }
+                                    // REM  NO "ARE YOU SURE" — his word 2026-12-13: choosing Delete IS the answer.
+                                    Button("Delete Playlist", role: .destructive) { deletePlaylist(name) }
                                 }
                         }
                     }
@@ -202,12 +202,6 @@ struct HybridLibraryView: View {
             TextField("Name", text: $newName)
             Button("Rename") { if let old = renaming { rename(old, to: newName) }; renaming = nil }
             Button("Cancel", role: .cancel) { renaming = nil }
-        }
-        .alert("Delete “\(deletingPlaylist ?? "")”?", isPresented: Binding(get: { deletingPlaylist != nil }, set: { if !$0 { deletingPlaylist = nil } })) {
-            Button("Delete", role: .destructive) { if let name = deletingPlaylist { deletePlaylist(name) }; deletingPlaylist = nil }
-            Button("Cancel", role: .cancel) { deletingPlaylist = nil }
-        } message: {
-            Text("The playlist's file goes to the library's Trash. The media files in it are not touched.")
         }
         .alert("New Watchlist", isPresented: Binding(get: { watchlistFor != nil }, set: { if !$0 { watchlistFor = nil } })) {
             TextField("Name, like Weekend Movies", text: $newName)
