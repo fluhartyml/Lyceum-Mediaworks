@@ -277,9 +277,8 @@ final class JobWorker {
                     if let note { j.notes.append(note) }
                 }
             }
-            if job.kind == .move {
-                await Task.detached { FileJob.removeEmptied(job.sources.map { URL(fileURLWithPath: $0) }) }.value
-            }
+            // REM  EMPTY FOLDERS STAY AFTER A MOVE TOO — his word 2026-12-13: "yes remove it". Mediaworks never deletes an empty
+            // REM  folder: he makes a new folder, then moves files into it, and the old cleanup took it away first.
         case .download:
             update(id) { $0.filesTotal = job.sources.count }
             let sources = job.sources
@@ -375,17 +374,6 @@ nonisolated enum FileJob {
             return nil
         } catch {
             return "“\(step.from.lastPathComponent)”: \(error.localizedDescription)"
-        }
-    }
-
-    /// After a move, the source folders that are now empty go too (only empty ones).
-    static func removeEmptied(_ sources: [URL]) {
-        for source in sources {
-            var isFolder: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: source.path, isDirectory: &isFolder), isFolder.boolValue else { continue }
-            LibraryIntake.removeEmptyFolders(under: source)
-            let inside = (try? FileManager.default.contentsOfDirectory(atPath: source.path)) ?? ["?"]
-            if inside.allSatisfy({ $0 == ".DS_Store" }) { try? FileManager.default.removeItem(at: source) }
         }
     }
 }
