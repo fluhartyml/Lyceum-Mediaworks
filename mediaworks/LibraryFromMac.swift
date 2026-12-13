@@ -757,6 +757,11 @@ private struct CachedFolderList: View {
     #endif
     @State private var savedAs: String?
     @State private var movingFolder: String?
+    // Long press on a playlist row (his catch 2026-12-13): the playlist being renamed, saved as new, or deleted.
+    @State private var renamingList: String?
+    @State private var savingList: String?
+    @State private var deletingList: String?
+    @State private var listName = ""
     @AppStorage(AdvancedNavigation.key) private var advancedNav = false
     // REM  KEEP YOUR PLACE AFTER TRASH OR MOVE — his catch, 2026-10-28: "after deleting or moving to trash it looses your
     // REM  place and goes to [> play all so you have to scroll back down thousands of media files and hope you get back".
@@ -915,6 +920,24 @@ private struct CachedFolderList: View {
                             Text("\(list.count)").foregroundStyle(.secondary).monospacedDigit()
                         }
                     }
+                    // REM  LONG PRESS ON A PLAYLIST — his catch 2026-12-13 on the Apple TV: "the thumbs up and thumbs down playlists
+                    // REM  dont do anything for a long press like the others". Same actions as inside the playlist (PlaylistList).
+                    .accessibleContextMenu {
+                        let checked = list.allSatisfy { library.isPlayable($0) }
+                        if LibraryCache.isThumbsUp(name) {
+                            Button { listName = ""; savingList = name } label: { Label("Save as New Playlist…", systemImage: "plus.rectangle.on.rectangle") }
+                        }
+                        Button { listName = name; renamingList = name } label: { Label("Rename…", systemImage: "pencil") }
+                        if !(checked && !macBuild(LibraryCache.uncheckAllBuild)) {
+                            Button { library.send(CacheRequest(op: checked ? .uncheckAll : .checkAll, path: name)) } label: {
+                                Label(checked ? "Uncheck All — out of rotation" : "Check All — back in rotation",
+                                      systemImage: checked ? "square" : "checkmark.square")
+                            }
+                        }
+                        if macBuild(LibraryCache.deletePlaylistBuild) {
+                            Button(role: .destructive) { deletingList = name } label: { Label("Delete Playlist…", systemImage: "trash") }
+                        }
+                    }
                 }
             }
             // LINE 012 — the way back from his own order.
@@ -996,6 +1019,45 @@ private struct CachedFolderList: View {
                 MoveToFolderSheet(path: moving, root: library.snapshot?.root) { library.send(CacheRequest(op: .moveItem, path: moving, newName: $0)) }
             }
         }
+        .alert("Rename “\(renamingList ?? "")”", isPresented: Binding(get: { renamingList != nil }, set: { if !$0 { renamingList = nil } })) {
+            TextField("New name", text: $listName)
+            Button("Rename") {
+                let trimmed = listName.trimmingCharacters(in: .whitespaces)
+                if let old = renamingList, !trimmed.isEmpty, trimmed != old {
+                    library.send(CacheRequest(op: .renamePlaylist, path: old, newName: trimmed))
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(LibraryCache.isThumbsUp(renamingList ?? "")
+                 ? "Renaming \(renamingList ?? "") saves it as its own playlist. The next 👍 of that kind starts a new one."
+                 : "Your Mac renames the playlist and its file.")
+        }
+        .alert("Save as New Playlist", isPresented: Binding(get: { savingList != nil }, set: { if !$0 { savingList = nil } })) {
+            TextField("Playlist name", text: $listName)
+            Button("Save") {
+                let trimmed = listName.trimmingCharacters(in: .whitespaces)
+                if let old = savingList, !trimmed.isEmpty, trimmed != old {
+                    library.send(CacheRequest(op: .renamePlaylist, path: old, newName: trimmed))
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Everything in \(savingList ?? "Thumbs Up") becomes a playlist with this name. The next 👍 starts a new Thumbs Up.")
+        }
+        .alert("Delete “\(deletingList ?? "")”?", isPresented: Binding(get: { deletingList != nil }, set: { if !$0 { deletingList = nil } })) {
+            Button("Delete", role: .destructive) {
+                if let old = deletingList { library.send(CacheRequest(op: .deletePlaylist, path: old)) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Your Mac moves the playlist's file to the library's Trash. The media files in it are not touched.")
+        }
+    }
+
+    /// Whether the serving Mac is at least this Mediaworks build.
+    private func macBuild(_ build: Int) -> Bool {
+        (library.snapshot?.serverBuild?.split(separator: " ").first.flatMap { Int($0) } ?? 0) >= build
     }
 
     private func join(_ name: String) -> String { path.isEmpty ? name : path + "/" + name }
