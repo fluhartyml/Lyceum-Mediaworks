@@ -35,7 +35,6 @@ struct PlayOnMenu: View {
                 ForEach(tvs) { Label($0.name, systemImage: "appletv").tag(String?.some($0.id)) }
             }
             .pickerStyle(.inline)
-            if tvs.isEmpty { Text("To see an Apple TV here, open Mediaworks on it.") }
         } label: {
             Label(remote.target ?? TVRemote.thisDevice, systemImage: remote.target == nil ? deviceSymbol : "appletv")
                 .labelStyle(.titleAndIcon)
@@ -54,9 +53,20 @@ struct PlayOnNotice: View {
         if let words { Text(words).multilineTextAlignment(.center).foregroundStyle(.secondary).accessibilityIdentifier("playOnNotice") }
     }
 
+    // REM  Amber 05.008 (LOCKED, Michael Dec 13): "On…. Truncated?" — the help sentence was inside the Play On menu, where it was cut off
+    // REM  ("To see an Apple TV here, open Mediaworks on…"). A menu is the wrong place for a sentence: it is standard text on the page,
+    // REM  where it wraps and follows Dynamic Type.
+    static let findTV = "To see an Apple TV here, open Mediaworks on it."
+
+        guard let target = remote.target else {
+            #if os(iOS)
     private var words: String? {
         if let missing = remote.missing { return "\(missing) can't be reached, so playing is on \(TVRemote.thisDevice.lowercasedFirst)." }
-        guard let target = remote.target else { return nil }
+            return remote.tvs.isEmpty ? Self.findTV : nil
+            #else
+            return nil      // the Mac's page already says it in its own empty-state view
+            #endif
+        }
         guard let state = remote.state else { return "Connecting to \(target)…" }
         switch state.access {
         case .allowed: return nil
