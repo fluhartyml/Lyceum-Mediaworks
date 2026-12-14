@@ -8,7 +8,7 @@
 
 import SwiftUI
 
-/// The "CryoTunes Stations" section on the Apple Music page: one row per CryoTunes category.
+/// The "Listen To" section on the Apple Music page: one row per CryoTunes category.
 struct CryoStationsSection: View {
     var body: some View {
         Section {
@@ -21,7 +21,9 @@ struct CryoStationsSection: View {
                 .accessibilityIdentifier("cryo-\(category.rawValue)")
             }
         } header: {
-            Text("CryoTunes Stations").font(.lyceumHeadline)
+            // REM  Amber 05.011 (LOCKED, Michael Dec 12): "Remove the word cryotunes. That only has meaning to you and me not a regular user".
+            // REM  A plain heading; your own playlist names, like "1999 - CryoTunes", stay as you named them.
+            Text("Listen To").font(.lyceumHeadline)
         }
     }
 
