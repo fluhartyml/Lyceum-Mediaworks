@@ -445,6 +445,8 @@ struct TVPlayer: View {
     @State private var flash: String?
     @State private var showInfo = false
     @State private var trashStep = TrashStep.none
+    /// The folder list over the player (05.017).
+    @State private var moving = false
     @State private var showStats = false
     @AppStorage("tvAlwaysShowFileName") private var alwaysShowFileName = false
     @AppStorage("tvMediaProcessing") private var processing = false
@@ -466,7 +468,7 @@ struct TVPlayer: View {
             // 027: a video plays in Apple's player; a song, and everything in Listen Mode, keeps this app's own screen.
             if usesApplePlayer {
                 TVApplePlayer(theater: theater, shuffle: modes.shuffle, repeatMode: modes.repeatMode, offersTrash: processing,
-                              trashesAtOnce: library.snapshot?.deleteInstantly == true, barShown: $barShown, press: handle, trash: trashCurrent)
+                              trashesAtOnce: library.snapshot?.deleteInstantly == true, barShown: $barShown, press: handle, trash: trashCurrent, move: { moving = theater.current != nil })
                     .ignoresSafeArea()
                     .onDisappear { barShown = false }
             } else {
@@ -496,6 +498,14 @@ struct TVPlayer: View {
         .onAppear { peek(for: 5) }
         .onChange(of: theater.current) { peek(for: 5) }
         .onChange(of: showInfo) { if !showInfo { trashStep = .none } }
+        .sheet(isPresented: $moving) {
+            if let path = theater.current {
+                MoveToFolderSheet(path: path, root: library.snapshot?.root) { folder in
+                    library.send(CacheRequest(op: .moveItem, path: path, newName: folder))
+                    show("📁")
+                }
+            }
+        }
     }
 
     private var infoBar: some View {

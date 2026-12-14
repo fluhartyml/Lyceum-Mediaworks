@@ -60,10 +60,10 @@ struct PlayOnNotice: View {
     // REM  where it wraps and follows Dynamic Type.
     static let findTV = "To see an Apple TV here, open Mediaworks on it."
 
-        guard let target = remote.target else {
-            #if os(iOS)
     private var words: String? {
         if let missing = remote.missing { return "\(missing) can't be reached, so playing is on \(TVRemote.thisDevice.lowercasedFirst)." }
+        guard let target = remote.target else {
+            #if os(iOS)
             return remote.tvs.isEmpty ? Self.findTV : nil
             #else
             return nil      // the Mac's page already says it in its own empty-state view

@@ -29,6 +29,8 @@ struct TVApplePlayer: UIViewControllerRepresentable {
     @Binding var barShown: Bool
     let press: (RemotePress) -> Void
     let trash: () -> Void
+    /// Opens the folder list (05.017). The video keeps playing until a folder is picked.
+    let move: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -131,6 +133,9 @@ struct TVApplePlayer: UIViewControllerRepresentable {
                     PlayModes.shared.repeatMode = $0.repeatMode.next
                 }
             ]
+            // REM  Amber 05.017 LOCKED, Michael Dec 13: "move glyph as long as its obvious without much imagination". A folder glyph on Apple's bar,
+            // REM  named Move to Folder (spoken), opening the same folder list as the long-press Move to Folder. Playback is not touched until a folder is picked.
+            items.append(button("Move to Folder", "folder") { $0.move() })
             if parent.offersTrash {
                 let trash = button("Move to Trash", "trash") { $0.trash() }
                 if !parent.trashesAtOnce { trash.attributes = .destructive }
