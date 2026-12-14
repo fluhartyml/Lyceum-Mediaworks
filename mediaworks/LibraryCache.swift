@@ -315,7 +315,10 @@ nonisolated enum LibraryCache {
     // REM  no media kind thumbs up list". 👍 adds a file to the Thumbs Up list of its Media Kind tag (024):
     // REM  "Thumbs Up — Music Video", "Thumbs Up — Movie", … — and a file with no Media Kind to "Thumbs Up — No Media Kind".
     static let thumbsUpPrefix = "Thumbs Up — "
-    static let noMediaKind = "No Media Kind"
+    // REM  Amber 05.013 (LOCKED): "Thumbs Up — Other", the plain word for files not tagged Music, Home Video or Movie (Michael Dec 13: "no media
+    // REM  kind is because i pressed thumbs up on a media file that was tagged as no media kind"). Lists made before are renamed once.
+    static let noMediaKind = "Other"
+    static let oldNoMediaKind = "No Media Kind"
 
     /// The Thumbs Up list a file of this Media Kind goes to.
     static func thumbsUp(forKind kind: String?) -> String {

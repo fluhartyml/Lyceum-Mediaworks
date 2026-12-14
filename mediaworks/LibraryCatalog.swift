@@ -148,6 +148,7 @@ final class LibraryCatalog {
             PodcastKeeper.shared.checkIfDue(folder: feed)
             await readMissingTags(in: tree, under: root, report: report)
             sortOldThumbsUp()
+            renameOldNoMediaKindList()
             await SubscriptionKeeper.shared.tidy(library: store)   // line 020 (KeepSubscriptions.swift)
             try? await Task.sleep(for: .seconds(300))
         }
@@ -606,6 +607,13 @@ final class LibraryCatalog {
         playlists[LibraryCache.thumbsUp] = nil
         report("Thumbs Up sorted by Media Kind: \(old.count) file\(old.count == 1 ? "" : "s")")
         saveMarksAndPublish()
+    }
+
+    /// "Thumbs Up — No Media Kind" became "Thumbs Up — Other" (05.013): the list, and its file, are renamed once.
+    func renameOldNoMediaKindList() {
+        let old = LibraryCache.thumbsUpPrefix + LibraryCache.oldNoMediaKind, new = LibraryCache.thumbsUpPrefix + LibraryCache.noMediaKind
+        guard playlists[old] != nil, playlists[new] == nil else { return }
+        apply(CacheRequest(op: .renamePlaylist, path: old, newName: new))
     }
 
     /// Renames or checks-all from the Mac's own Playlists window — the same as a device asking, but not recorded as one.

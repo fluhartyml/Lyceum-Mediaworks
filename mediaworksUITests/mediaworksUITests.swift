@@ -1182,7 +1182,7 @@ final class mediaworksUITests: XCTestCase {
         snap("2 Media foot", app)
         app.swipeDown()
         stream.tap()
-        XCTAssertTrue(app.navigationBars["Lyceum Library"].waitForExistence(timeout: 5), "Stream did not open Lyceum Library")
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5), "Stream did not open Lyceum Library")
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "The iPad has its own Move to Trash row")
         for folder in ["New Videos", "Channel"] {
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", folder)).firstMatch.tap()

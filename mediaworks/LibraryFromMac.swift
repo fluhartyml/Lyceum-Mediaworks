@@ -1013,7 +1013,9 @@ private struct CachedFolderList: View {
         // REM  THE PAGES READ AS A SET — his words, 2026-10-18: "the first page say Lyceum Media the second page say Lyceum
         // REM  Theater and the third say Settings", then Lyceum Library between Media and Theater.
         #if os(iOS)
-        .navigationTitle(isTop ? (mediaOnly ? "Lyceum Media" : "Lyceum Library") : folder.name)
+        // REM  Amber 05.013 (LOCKED, Michael Dec 12): "Library because lyceum is too long" (the title read "Lyceum Libr…"). Michael Dec 13: "i think
+        // REM  i said use library only" — the word Lyceum comes off the titles, matching the tab names.
+        .navigationTitle(isTop ? (mediaOnly ? "Media" : "Library") : folder.name)
         #else
         // The top page: the tab above already says Library. Every other page: its name is the list's first line (TVPageTitle.swift).
         .pageTitle(folder.name)

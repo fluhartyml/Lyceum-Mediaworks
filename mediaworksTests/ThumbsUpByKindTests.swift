@@ -17,8 +17,8 @@ struct ThumbsUpByKindTests {
     }
 
     @Test func noMediaKindHasItsOwnList() {
-        #expect(LibraryCache.thumbsUp(forKind: nil) == "Thumbs Up — No Media Kind")
-        #expect(LibraryCache.thumbsUp(forKind: "  ") == "Thumbs Up — No Media Kind")
+        #expect(LibraryCache.thumbsUp(forKind: nil) == "Thumbs Up — Other")
+        #expect(LibraryCache.thumbsUp(forKind: "  ") == "Thumbs Up — Other")
     }
 
     @Test func thumbsUpListsComeFirst() {
@@ -32,7 +32,7 @@ struct ThumbsUpByKindTests {
             CachedFile(name: "clip.mp4", kind: "video", info: mv), CachedFile(name: "untagged.mp4", kind: "video")]),
             playlists: ["Thumbs Up — Music Video": ["clip.mp4"]])
         #expect(snap.thumbsUpList(for: "clip.mp4") == "Thumbs Up — Music Video")
-        #expect(snap.thumbsUpList(for: "untagged.mp4") == "Thumbs Up — No Media Kind")
+        #expect(snap.thumbsUpList(for: "untagged.mp4") == "Thumbs Up — Other")
         #expect(snap.isThumbedUp("clip.mp4"))
         #expect(!snap.isThumbedUp("untagged.mp4"))
     }
