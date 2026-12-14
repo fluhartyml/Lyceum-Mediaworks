@@ -58,6 +58,10 @@ final class MacLibrary {
 
     /// Played to the end: out of every watchlist that holds it.
     func watched(_ path: String) {
+        // REM  Amber 05.003: a subscription video played to the end unchecks itself (the Mac does the same for its own playing).
+        if snapshot?.subscriptions?.allPaths.contains(path) == true, snapshot?.file(at: path)?.checked != false {
+            send(CacheRequest(op: .uncheck, path: path))
+        }
         for name in watchlistNames where isIn(name, path) { watchlist(name, add: false, path) }
     }
 

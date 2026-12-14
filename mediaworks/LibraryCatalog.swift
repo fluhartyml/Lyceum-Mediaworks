@@ -149,7 +149,6 @@ final class LibraryCatalog {
             await readMissingTags(in: tree, under: root, report: report)
             sortOldThumbsUp()
             await SubscriptionKeeper.shared.tidy(library: store)   // line 020 (KeepSubscriptions.swift)
-            await SubscriptionKeeper.shared.removeWatched(library: store)   // line 047 (RemoveWatched.swift)
             try? await Task.sleep(for: .seconds(300))
         }
     }
@@ -552,6 +551,7 @@ final class LibraryCatalog {
     // REM  this Mac's own lists here, a partner's through the partner. Played partway, it stays (and shows in Recently Viewed).
     /// A file this Mac played to the end: out of every watchlist.
     func watched(_ path: String) {
+        uncheckWatchedSubscription(path)
         let partner = LibraryPartner.shared
         let lists = (snapshot?.playlists ?? playlists).filter { LibraryCache.isWatchlist($0.key) && $0.value.contains(path) }.map(\.key)
         for name in lists {
@@ -562,6 +562,15 @@ final class LibraryCatalog {
                 Task { _ = await partner.ask(request, to: holder); await partner.refresh() }
             }
         }
+    }
+
+    // REM  Amber 05.003 (LOCKED, Michael Dec 13): "not remove automatically, i am more partial to unchecking after you watch a
+    // REM  subscription so you cn know whats been seen before you delete". A subscription video played to the end unchecks itself
+    // REM  (the Remove Watched Videos picker is gone); playing an unchecked one checks it again at the start (his Oct 15 rule).
+    /// A subscription video played to the end: unchecked, so what has been seen is plain before anything is deleted.
+    func uncheckWatchedSubscription(_ path: String) {
+        guard snapshot?.subscriptions?.allPaths.contains(path) == true, snapshot?.file(at: path)?.checked != false else { return }
+        apply(CacheRequest(op: .uncheck, path: path))
     }
 
     /// The Thumbs Up list for a file — by its Media Kind, from the tags read so far.

@@ -348,7 +348,6 @@ struct SubscriptionsSettingsSection: View {
             if let problem { Text(problem).foregroundStyle(.secondary) }
             if keeper.path != nil {
                 KeepSubscriptionsPicker()
-                RemoveWatchedPicker()      // line 047
             }
         } header: {
             Text("Subscriptions").font(.lyceumHeadline)
