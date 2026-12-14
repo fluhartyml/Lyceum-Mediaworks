@@ -1631,7 +1631,9 @@ private struct CachedFileRow: View {
                     .clipShape(.rect(cornerRadius: 10))
                     .frame(width: previewWidth)
                     .accessibilityHidden(true)
-            } else {
+            } else if !(file.isVideo && !preview) {
+                // REM  Amber 05.012 (c) (LOCKED, Michael Dec 13: "lock it please"): a video whose big poster sits above the row had a tiny second
+                // REM  copy of the same picture here. It is gone; the title gets the full width, two lines, then cut.
                 CachedPicture(data: file.info?.thumbnail, isVideo: file.isVideo)
                     .frame(width: 44, height: 44)
             }

@@ -117,7 +117,7 @@ enum SubscriptionArt {
 
 /// A video's picture, filling whatever frame it is given (16:9 by default). No picture: a film symbol.
 // REM  Decorative for VoiceOver — the title beside or over it already names the video.
-private struct SubscriptionCover: View {
+struct SubscriptionCover: View {
     let path: String
     let icon: Data?
     @State private var full: Data?
@@ -324,9 +324,21 @@ private struct SubscriptionDayList: View {
                                 .focusSection()
                                 .defaultFocus($focused, path, priority: .userInitiated)
                             #else
-                            FileLink(path: path, fallback: file, queue: paths, showsCheckbox: false, focus: $focused, onLeave: { land(after: path) }, watch: watchChoice(path), delete: { trash(path) }, showsPreview: false)
+                            // REM  Amber 05.012 (c) (LOCKED, Michael Dec 13): the New dot sits beside the title, as Apple's Podcasts marks a new episode.
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                if case .new = PlayedMarks.shared.state(path, length: file.info?.length) {
+                                    Image(systemName: "circle.fill").imageScale(.small).foregroundStyle(.blue).accessibilityLabel("New")
+                                }
+                                FileLink(path: path, fallback: file, queue: paths, showsCheckbox: false, focus: $focused, onLeave: { land(after: path) }, watch: watchChoice(path), delete: { trash(path) }, showsPreview: false)
+                            }
                             #endif
+                            #if os(tvOS)
                             WatchMark(state: PlayedMarks.shared.state(path, length: file.info?.length))
+                            #else
+                            if case .new = PlayedMarks.shared.state(path, length: file.info?.length) {} else {
+                                WatchMark(state: PlayedMarks.shared.state(path, length: file.info?.length))
+                            }
+                            #endif
                         }
                         }
                         #if os(iOS)
