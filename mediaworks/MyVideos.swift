@@ -38,8 +38,8 @@ enum LibrarySource: String, CaseIterable, Identifiable {
 
     @MainActor var title: String {
         switch self {
-        case .unasked, .mac: "Find Your Mac"
-        case .device: "Only This \(SyncSummarySection.device)"
+        case .unasked, .mac: "Stream from Your Mac"
+        case .device: "This \(SyncSummarySection.device) Only"
         }
     }
 
@@ -314,7 +314,7 @@ struct YourVideosSection: View {
             if videos.adding { ProgressView() }
             if !videos.status.isEmpty { Text(videos.status).foregroundStyle(.secondary) }
             if LibrarySource(rawValue: sourceRaw)?.isDeviceOnly == true, !videos.videos.isEmpty {
-                Text("These copy to the Lyceum once Find Your Mac is chosen in Settings.").foregroundStyle(.secondary)
+                Text("These copy to the Lyceum once Stream from Your Mac is chosen in Settings.").foregroundStyle(.secondary)
             }
         } header: {
             HStack {
@@ -425,9 +425,11 @@ struct LibrarySourceSetupView: View {
                     .font(.lyceumTitle)
                     .multilineTextAlignment(.center)
                 choice(.mac, symbol: "network",
-                       words: "Your library comes from Lyceum Mediaworks on your Mac. Videos you add to this \(SyncSummarySection.device) play here too, and are copied to the Lyceum.")
+                       // REM  Amber 05.015 (LOCKED, Michael Dec 13, 4:15 PM and 4:16 PM "lock in that way"): "This is what came up on first open. I don't
+                       // REM  think it's worded correctly" — neither choice mentioned streaming (his Dec 8 ask).
+                       words: "Play your Lyceum library from your Mac without copying it to this \(SyncSummarySection.device). Videos you add here are sent to your Mac.")
                 choice(.device, symbol: "iphone",
-                       words: "Plays only what is on this \(SyncSummarySection.device): copies synced from your Mac, and videos you add yourself. It won't look for your Mac.")
+                       words: "Play only videos saved on this \(SyncSummarySection.device). Mediaworks won't connect to your Mac.")
                 Button("Set Up Later") { sourceRaw = LibrarySource.mac.rawValue }
                     .font(.lyceumBody)
                     .foregroundStyle(AccessLocalNetworkButton.textBlue)
