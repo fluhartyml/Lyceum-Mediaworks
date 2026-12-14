@@ -466,7 +466,7 @@ struct TVPlayer: View {
             // 027: a video plays in Apple's player; a song, and everything in Listen Mode, keeps this app's own screen.
             if usesApplePlayer {
                 TVApplePlayer(theater: theater, shuffle: modes.shuffle, repeatMode: modes.repeatMode, offersTrash: processing,
-                              trashesAtOnce: false, barShown: $barShown, press: handle, trash: trashCurrent)
+                              trashesAtOnce: library.snapshot?.deleteInstantly == true, barShown: $barShown, press: handle, trash: trashCurrent)
                     .ignoresSafeArea()
                     .onDisappear { barShown = false }
             } else {

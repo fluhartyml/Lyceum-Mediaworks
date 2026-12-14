@@ -254,6 +254,7 @@ final class LibraryCatalog {
         var own = LibrarySnapshot(made: .now, macName: Host.current().localizedName ?? "Mac",
                                   root: fill(found.folder, base), playlists: playlists)
         own.serverBuild = "\(BuildStamp.number) · \(BuildStamp.commit)"
+        own.deleteInstantly = UserDefaults.standard.bool(forKey: "instantDelete")
         own.claimsMaster = LibraryPartner.shared.thisMacIsMaster ? true : nil
         own.subscriptions = SubscriptionKeeper.shared.feed(found.days, library: running)
         own.orders = FolderOrderStore.shared.all
@@ -1211,6 +1212,7 @@ final class LibraryCatalog {
         self.report = report
         var own = LibrarySnapshot(made: .now, macName: Host.current().localizedName ?? "Mac", root: CachedFolder(name: "Lyceum"), playlists: nil)
         own.serverBuild = "\(BuildStamp.number) · \(BuildStamp.commit)"
+        own.deleteInstantly = UserDefaults.standard.bool(forKey: "instantDelete")
         own.claimsMaster = LibraryPartner.shared.thisMacIsMaster ? true : nil
         ownSnapshot = own
         ownPayload = (try? LibraryCache.encoder.encode(own)) ?? Data()

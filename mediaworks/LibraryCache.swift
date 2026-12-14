@@ -84,6 +84,10 @@ nonisolated struct LibrarySnapshot: Codable, Sendable {
     /// The serving Mac's build and commit — "176 · 1a2b3c4" (his ask, 2026-10-13, for development: "can the from homelab b
     /// date and time stamp also display the server build number?"). Nil from a Mac older than 176, which never sent it.
     var serverBuild: String?
+    /// REM  Amber 05.002 (LOCKED, Michael Dec 13): "contingent on the toggle" and "yes it asks okay if not toggled". The serving Mac's
+    /// REM  Delete Instantly switch, so the Apple TV player's Move to Trash acts at once when it is on and asks once when it is off.
+    /// REM  Nil from a Mac that predates this: the TV asks once.
+    var deleteInstantly: Bool?
     /// THE MASTER (his design, 2026-10-17): true on the own listing of a Mac ticked as the master.
     var claimsMaster: Bool?
     /// The master whose checkmarks and playlists this listing carries, and when it last answered — nil when each server
