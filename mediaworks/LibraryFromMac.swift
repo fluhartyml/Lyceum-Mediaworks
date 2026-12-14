@@ -1344,11 +1344,21 @@ private struct PlaylistList: View {
                     if let file = library.snapshot?.file(at: path) {
                         // REM  REMOVE FROM THIS PLAYLIST — his word 2026-11-09: "remove a song from the list and not delete it from
                         // REM  my library". A Thumbs Up list takes the 👍 back (as on the Mac); any other list just drops the title.
-                        FileLink(path: path, fallback: file, queue: paths,
-                                 removal: ("Remove from This Playlist", {
-                                     if LibraryCache.isThumbsUp(name) { library.change(.unthumb, path) }
-                                     else { library.send(CacheRequest(op: .removeFromPlaylist, path: path, playlist: name)) }
-                                 }))
+                        // REM  Amber 05.020 (LOCKED, Michael Dec 13: "their preview thumbnail is too small"; "subscriptions should be the model"): a
+                        // REM  video in a playlist takes the Subscriptions layout — a big 16:9 poster with the title under it, no tiny second picture.
+                        VStack(alignment: .leading, spacing: 10) {
+                            if file.isVideo {
+                                SubscriptionCover(path: path, icon: file.info?.thumbnail)
+                                    .clipShape(.rect(cornerRadius: 10))
+                                    .frame(maxWidth: 560, alignment: .leading)
+                            }
+                            FileLink(path: path, fallback: file, queue: paths,
+                                     removal: ("Remove from This Playlist", {
+                                         if LibraryCache.isThumbsUp(name) { library.change(.unthumb, path) }
+                                         else { library.send(CacheRequest(op: .removeFromPlaylist, path: path, playlist: name)) }
+                                     }),
+                                     showsPreview: !file.isVideo)
+                        }
                     } else {
                         Text(path).foregroundStyle(.secondary)
                     }
@@ -1663,7 +1673,9 @@ private struct CachedFileRow: View {
                     .frame(width: 44, height: 44)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(file.info?.title ?? file.name)
+                // REM  Amber 05.020 (LOCKED, Michael Dec 13): "the title includes .mp4" — Apple's TV and Photos apps never show a file extension.
+                Text(file.info?.title ?? (file.isMedia ? (file.name as NSString).deletingPathExtension : file.name))
+                    .lineLimit(file.isVideo && !preview ? 2 : nil)
                 if let line = [file.info?.artist ?? file.info?.show, file.info?.year.map(String.init)]
                     .compactMap({ $0 }).joined(separator: " · ").nilIfEmpty {
                     Text(line).foregroundStyle(.secondary)
