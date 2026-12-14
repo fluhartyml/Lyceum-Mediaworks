@@ -420,7 +420,8 @@ struct LibrarySourceSetupView: View {
         ScrollView {
             VStack(spacing: 24) {
                 Image(systemName: "macbook.and.iphone").font(.system(size: 64)).foregroundStyle(.tint)
-                Text("Where Should Mediaworks Look?")
+                // REM  Amber 05.014 (LOCKED, Michael Dec 13): "Look is the wrong word" — the app isn't looking at anything.
+                Text("Where Is Your Library?")
                     .font(.lyceumTitle)
                     .multilineTextAlignment(.center)
                 choice(.mac, symbol: "network",
