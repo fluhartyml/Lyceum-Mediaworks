@@ -23,8 +23,74 @@ nonisolated struct ContinueEntry: Codable, Equatable, Sendable {
     var isListed: Bool { removed.map { opened > $0 } ?? true }
 }
 
+/// One card on the row (05.018): a video to resume, a next episode, or the music videos' one playlist card.
+nonisolated struct ContinueCard: Equatable, Sendable {
+    /// What plays.
+    var path: String
+    /// The list entries this card stands for: what Remove from Continue Watching takes off.
+    var sources: [String]
+    /// A show's next episode, from its beginning.
+    var isNext = false
+    /// The music videos' playlist, from `path` on; empty on any other card.
+    var queue: [String] = []
+    var isPlaylist: Bool { !queue.isEmpty }
+}
+
 nonisolated enum ContinueList {
     static let keep = 100
+
+    // REM  Amber 05.018 LOCKED (Michael, Dec 13), the Apple TV's Continue Watching, as Apple's own TV app does it (Up Next):
+    // REM  (1) a movie or episode watched into the end credits counts as finished and leaves the row; (2) for a show, leaving during the
+    // REM  credits puts the next episode on the row from its beginning; (4) music videos are not listed one by one, their playlist is ONE
+    // REM  card in the last position; (5) it resumes the video where you left off, then plays the rest in order. The files carry no
+    // REM  chapter marks, so the credits are taken to begin 4% before the end, never less than 45 s nor more than 5 min before it.
+    static func creditsLead(_ length: Double) -> Double { min(max(length * 0.04, 45), 300) }
+
+    static func inCredits(seconds: Double, length: Double) -> Bool { length > 0 && seconds >= length - creditsLead(length) }
+
+    static func isMusicVideo(_ file: CachedFile) -> Bool { file.info?.mediaKind?.lowercased().contains("music video") == true }
+
+    /// The episode after this one: the same show in the same folder, by season and episode number (the folder's order when they are not numbered).
+    static func nextEpisode(after path: String, in snapshot: LibrarySnapshot) -> String? {
+        guard let show = snapshot.file(at: path)?.info?.show, !show.isEmpty else { return nil }
+        let episodes = snapshot.siblings(of: path).compactMap { other -> (path: String, season: Int, episode: Int)? in
+            guard let file = snapshot.file(at: other), file.isVideo, file.info?.show == show else { return nil }
+            return (other, file.info?.season ?? 0, file.info?.episode ?? 0)
+        }
+        let ordered = episodes.allSatisfy { $0.episode > 0 } ? episodes.sorted { ($0.season, $0.episode) < ($1.season, $1.episode) } : episodes
+        guard let at = ordered.firstIndex(where: { $0.path == path }), at + 1 < ordered.count else { return nil }
+        return ordered[at + 1].path
+    }
+
+    /// The cards to show: resumes and next episodes, the one stopped last first, then the music videos' playlist.
+    static func cards(_ list: [String: ContinueEntry], in snapshot: LibrarySnapshot, played: (String) -> Bool = { _ in false },
+                      place: (String) -> PlayPositions.Mark?) -> [ContinueCard] {
+        var plain: [(card: ContinueCard, when: Date)] = []
+        var music: [(path: String, when: Date)] = []
+        for (path, entry) in list where entry.isListed {
+            guard let file = snapshot.file(at: path), file.isVideo, file.isChecked else { continue }
+            let mark = place(path)
+            let seconds = mark?.seconds ?? 0
+            let when = mark?.when ?? entry.opened
+            let finished = inCredits(seconds: seconds, length: file.info?.length ?? 0) || (seconds == 0 && played(path))
+            if isMusicVideo(file) {
+                if seconds > 0, !finished { music.append((path, when)) }
+            } else if seconds > 0, !finished {
+                plain.append((ContinueCard(path: path, sources: [path]), when))
+            } else if finished, let next = nextEpisode(after: path, in: snapshot), snapshot.file(at: next)?.isChecked == true,
+                      (place(next)?.seconds ?? 0) == 0, !played(next) {
+                plain.append((ContinueCard(path: next, sources: [path], isNext: true), when))
+            }
+        }
+        var seen = Set<String>()
+        var cards = plain.sorted { ($0.when, $0.card.path) > ($1.when, $1.card.path) }.map(\.card).filter { seen.insert($0.path).inserted }
+        if let head = music.max(by: { ($0.when, $0.path) < ($1.when, $1.path) }) {
+            let videos = snapshot.siblings(of: head.path).filter { other in snapshot.file(at: other).map { $0.isVideo && $0.isChecked && isMusicVideo($0) } == true }
+            let rest = videos.firstIndex(of: head.path).map { Array(videos[$0...]) } ?? [head.path]
+            cards.append(ContinueCard(path: head.path, sources: music.map(\.path), queue: rest))
+        }
+        return cards
+    }
 
     static func merged(_ a: [String: ContinueEntry], _ b: [String: ContinueEntry]) -> [String: ContinueEntry] {
         let all = a.merging(b) { x, y in
@@ -35,14 +101,9 @@ nonisolated enum ContinueList {
     }
 
     /// The videos to show, the one stopped last first.
-    static func paths(_ list: [String: ContinueEntry], in snapshot: LibrarySnapshot, place: (String) -> PlayPositions.Mark?) -> [String] {
-        list.compactMap { path, entry -> (String, Date)? in
-            guard entry.isListed, let mark = place(path), mark.seconds > 0,
-                  let file = snapshot.file(at: path), file.isVideo, file.isChecked else { return nil }
-            return (path, mark.when)
-        }
-        .sorted { ($0.1, $0.0) > ($1.1, $1.0) }
-        .map(\.0)
+    static func paths(_ list: [String: ContinueEntry], in snapshot: LibrarySnapshot, played: (String) -> Bool = { _ in false },
+                      place: (String) -> PlayPositions.Mark?) -> [String] {
+        cards(list, in: snapshot, played: played, place: place).map(\.path)
     }
 }
 
@@ -77,7 +138,19 @@ final class ContinueWatching {
     func paths(in snapshot: LibrarySnapshot?) -> [String] {
         _ = places
         guard let snapshot else { return [] }
-        return ContinueList.paths(list, in: snapshot) { PlayPositions.shared.place($0) }
+        return ContinueList.paths(list, in: snapshot, played: { PlayedMarks.shared.has($0) }) { PlayPositions.shared.place($0) }
+    }
+
+    /// The row's cards (05.018).
+    func cards(in snapshot: LibrarySnapshot?) -> [ContinueCard] {
+        _ = places
+        guard let snapshot else { return [] }
+        return ContinueList.cards(list, in: snapshot, played: { PlayedMarks.shared.has($0) }) { PlayPositions.shared.place($0) }
+    }
+
+    /// Off the row on every device, whatever the card stands for.
+    func remove(_ card: ContinueCard) {
+        change(Dictionary(card.sources.compactMap { path in list[path].map { (path, ContinueEntry(opened: $0.opened, removed: .now)) } }, uniquingKeysWith: { a, _ in a }))
     }
 
     /// A player loaded this library file.
@@ -137,19 +210,21 @@ struct ContinueWatchingRow: View {
     #endif
 
     var body: some View {
-        let paths = ContinueWatching.shared.paths(in: snapshot)
+        let cards = ContinueWatching.shared.cards(in: snapshot)
+        let paths = cards.map(\.path)
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: gap) {
-                ForEach(paths, id: \.self) { path in
+                ForEach(cards, id: \.path) { item in
+                    let path = item.path
                     if let file = snapshot?.file(at: path) {
-                        Button { play(path, paths) } label: { card(file, path: path, at: PlayPositions.shared.place(path)?.seconds ?? 0) }
+                        Button { play(path, item.isPlaylist ? item.queue : paths) } label: { card(file, item: item, at: PlayPositions.shared.place(path)?.seconds ?? 0) }
                             #if os(tvOS)
                             .buttonStyle(.card)
                             #else
                             .buttonStyle(.plain)
                             #endif
                             .accessibleContextMenu {
-                                Button { ContinueWatching.shared.remove(path) } label: { Label("Remove from Continue Watching", systemImage: "minus.circle") }
+                                Button { ContinueWatching.shared.remove(item) } label: { Label("Remove from Continue Watching", systemImage: "minus.circle") }
                             }
                             .accessibilityIdentifier("continueWatching")
                     }
@@ -161,16 +236,18 @@ struct ContinueWatchingRow: View {
         .scrollClipDisabled()
     }
 
-    private func card(_ file: CachedFile, path: String, at seconds: Double) -> some View {
+    private func card(_ file: CachedFile, item: ContinueCard, at seconds: Double) -> some View {
+        let path = item.path
         let length = file.info?.length ?? 0
+        let left = length > seconds ? timeLeft(length - seconds) : "Stopped at \(PlayPositions.clock(seconds))"
         return VStack(alignment: .leading, spacing: 8) {
             Color.secondary.opacity(0.15)
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .overlay { SharpPicture(path: path, icon: file.info?.thumbnail) }
                 .clipShape(.rect(cornerRadius: 10))
             if length > seconds { ProgressView(value: seconds, total: length).accessibilityHidden(true) }
-            Text(file.info?.title ?? (file.name as NSString).deletingPathExtension).lineLimit(2).multilineTextAlignment(.leading)
-            Text(length > seconds ? timeLeft(length - seconds) : "Stopped at \(PlayPositions.clock(seconds))").foregroundStyle(.secondary).lineLimit(1)
+            Text(item.isPlaylist ? "Music Videos" : file.info?.title ?? (file.name as NSString).deletingPathExtension).lineLimit(2).multilineTextAlignment(.leading)
+            Text(item.isPlaylist ? "\(item.queue.count) videos · \(left)" : item.isNext ? "Next Episode · \(left)" : left).foregroundStyle(.secondary).lineLimit(1)
         }
         .font(.lyceumBody)
         #if os(tvOS)

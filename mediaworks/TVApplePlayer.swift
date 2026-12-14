@@ -31,6 +31,10 @@ struct TVApplePlayer: UIViewControllerRepresentable {
     let trash: () -> Void
     /// Opens the folder list (05.017). The video keeps playing until a folder is picked.
     let move: () -> Void
+    /// The show's next episode, if this video is an episode with one after it (05.018).
+    let nextEpisode: () -> (path: String, title: String)?
+    /// Plays it from its beginning.
+    let playNext: (String) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -59,6 +63,8 @@ struct TVApplePlayer: UIViewControllerRepresentable {
         private var itemWatch: NSKeyValueObservation?
         private var subtitlesWatch: NSObjectProtocol?
         private var barMade: String?
+        /// The episode Apple's next-episode card is offering.
+        private var proposed: String?
 
         init(_ parent: TVApplePlayer) { self.parent = parent }
 
@@ -72,7 +78,7 @@ struct TVApplePlayer: UIViewControllerRepresentable {
                                              fill.topAnchor.constraint(equalTo: over.topAnchor), fill.bottomAnchor.constraint(equalTo: over.bottomAnchor)])
             }
             itemWatch = player.observe(\.currentItem, options: [.initial, .new]) { [weak self] _, _ in
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.followSubtitles() } }
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.followSubtitles(); self?.offerNextEpisode() } }
             }
             subtitlesWatch = NotificationCenter.default.addObserver(forName: AVPlayerItem.mediaSelectionDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.followSubtitles() }
@@ -108,6 +114,29 @@ struct TVApplePlayer: UIViewControllerRepresentable {
                 let subtitlesOn = picked.map { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) } ?? false
                 fill.isHidden = subtitlesOn || !NoBlackBars.isOn
             }
+        }
+
+        // MARK: The next episode
+
+        // REM  Amber 05.018 (3) LOCKED: "yes add the next eppisode at credits". Apple's own tvOS card (AVContentProposal) offers the next
+        // REM  episode when the credits begin; accepting plays it from its beginning, and the card goes away by itself if it is ignored.
+        private func offerNextEpisode() {
+            proposed = nil
+            guard let item = parent.theater.player.currentItem, let next = parent.nextEpisode() else { return }
+            Task {
+                guard let length = try? await item.asset.load(.duration).seconds, length.isFinite, length > 0,
+                      parent.theater.player.currentItem === item else { return }
+                let begins = length - ContinueList.creditsLead(length)
+                item.nextContentProposal = AVContentProposal(contentTimeForTransition: CMTime(seconds: begins, preferredTimescale: 600),
+                                                             title: next.title, previewImage: nil)
+                proposed = next.path
+            }
+        }
+
+        func playerViewController(_ screen: AVPlayerViewController, shouldPresent proposal: AVContentProposal) -> Bool { proposed != nil }
+
+        func playerViewController(_ screen: AVPlayerViewController, didAccept proposal: AVContentProposal) {
+            if let path = proposed { parent.playNext(path) }
         }
 
         // MARK: Apple's bar

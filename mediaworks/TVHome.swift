@@ -468,7 +468,8 @@ struct TVPlayer: View {
             // 027: a video plays in Apple's player; a song, and everything in Listen Mode, keeps this app's own screen.
             if usesApplePlayer {
                 TVApplePlayer(theater: theater, shuffle: modes.shuffle, repeatMode: modes.repeatMode, offersTrash: processing,
-                              trashesAtOnce: library.snapshot?.deleteInstantly == true, barShown: $barShown, press: handle, trash: trashCurrent, move: { moving = theater.current != nil })
+                              trashesAtOnce: library.snapshot?.deleteInstantly == true, barShown: $barShown, press: handle, trash: trashCurrent, move: { moving = theater.current != nil },
+                              nextEpisode: nextEpisode, playNext: playNextEpisode)
                     .ignoresSafeArea()
                     .onDisappear { barShown = false }
             } else {
@@ -682,6 +683,19 @@ struct TVPlayer: View {
     }
 
     /// Sends the playing file to the Mac's Lyceum Trash and moves on to the next one.
+    /// The next episode of the show playing, for Apple's next-episode card (05.018).
+    private func nextEpisode() -> (path: String, title: String)? {
+        guard let path = theater.current, let snapshot = library.snapshot,
+              let next = ContinueList.nextEpisode(after: path, in: snapshot), let file = snapshot.file(at: next), file.isChecked else { return nil }
+        return (next, file.info?.title ?? (file.name as NSString).deletingPathExtension)
+    }
+
+    /// Accepted: the next episode plays from its beginning, and the rest of the folder follows it.
+    private func playNextEpisode(_ path: String) {
+        guard let snapshot = library.snapshot else { return }
+        theater.play(path, in: library.playable(snapshot.siblings(of: path)))
+    }
+
     private func trashCurrent() {
         guard let path = theater.current else { return }
         trashStep = .none
