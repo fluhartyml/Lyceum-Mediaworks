@@ -132,7 +132,7 @@ struct TVHome: View {
         switch module {
         case .library: MacLibraryView(library: library)
         case .subscriptions: NavigationStack { SubscriptionsList().tvFooter() }.environment(library)
-        case .appleMusic: NavigationStack { AppleMusicView().pageTitle("Apple Music") }
+        case .appleMusic: NavigationStack { AppleMusicView().pageTitle("Music") }
         }
     }
 }

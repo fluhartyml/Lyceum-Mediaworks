@@ -11,7 +11,7 @@ import Foundation
 
 enum BuildStamp {
     /// Short SHA of HEAD when this build was stamped. "+" suffix = uncommitted changes.
-    static let commit = "ce2f8d5+"
+    static let commit = "9519280+"
 
     /// Branch HEAD was on when this build was stamped.
     static let branch = "main"

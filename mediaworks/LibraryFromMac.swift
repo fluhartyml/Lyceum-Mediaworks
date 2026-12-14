@@ -485,6 +485,22 @@ private struct LibraryFoot: View {
     }
 
     var body: some View {
+        #if DEBUG || TESTFLIGHT
+        box
+        #else
+        // REM  Amber 05.016 (1) LOCKED, Michael Dec 13: "move to development builds and remove from distribution builds". The App Store
+        // REM  build keeps only what the person needs: changes still waiting for the Mac. The rest (the Mac, its build, the date, this build) is
+        // REM  the development box below; the build number stays in About for everyone.
+        if !library.pending.isEmpty {
+            Text("\(library.pending.count) change\(library.pending.count == 1 ? "" : "s") waiting for your Mac")
+                .font(.lyceumDetail)
+                .foregroundStyle(.secondary)
+        }
+        #endif
+    }
+
+    #if DEBUG || TESTFLIGHT
+    private var box: some View {
         // REM  ONE THING PER LINE — his layout, 2026-10-17, after "the status / feedback to user is disorganized
         // REM  and doesnt look good": "from homelab b, build ca7b105, oct 17 2026 10:18, 69/2280 on this device
         // REM  2206 left to synch, 8.62 gb copied 218.42 gb total, 418.16gb free, dadasda.mp4, build 199".
@@ -518,6 +534,7 @@ private struct LibraryFoot: View {
         .font(.lyceumDetail)
         .foregroundStyle(.secondary)
     }
+    #endif
 }
 
 /// The Library on iPhone and iPad: the Mac's folders and files, read from the cache.
@@ -687,7 +704,7 @@ struct StreamingSection: View {
             } header: {
                 Text("Streaming").font(.lyceumHeadline)
             } footer: {
-                Text("Checked media plays straight from your Mac. You don't need to sync.").font(.lyceumBody)
+                Text("Media in rotation plays straight from your Mac. You don't need to sync.").font(.lyceumBody)
             }
         }
     }
@@ -705,8 +722,16 @@ struct SyncSummarySection: View {
 
     var body: some View {
         Section {
-            Text(sync.mode == .automatic ? "Sync Everything — every media file"
-                 : sync.mode == .manual ? "Sync Only Checked Media" : "Sync is Off")
+            // REM  Amber 05.016 (6) LOCKED, Michael Dec 13: "Sync is Off" was plain text that looked like a button. A standard switch shows on or off itself.
+            // REM  On turns on Sync Only Checked Media (the same as Settings); off turns syncing off. Sync Everything stays a Settings choice.
+            Toggle("Sync to This \(Self.device)", isOn: Binding(
+                get: { sync.mode != .off },
+                set: { on in if on { library.sync.syncsCheckedOnly = true } else { library.sync.mode = .off } }))
+                .accessibilityIdentifier("syncToThisDevice")
+            if sync.mode != .off {
+                Text(sync.mode == .automatic ? "Sync Everything — every media file" : "Sync Only Checked Media")
+                    .foregroundStyle(.secondary)
+            }
             if let progress = sync.progress {
                 Group {
                     Text("\(progress.onDevice.formatted()) / \(progress.total.formatted()) on this \(Self.device) · \(progress.left.formatted()) left to sync")

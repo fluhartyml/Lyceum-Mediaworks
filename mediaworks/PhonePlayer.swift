@@ -326,7 +326,7 @@ struct PhoneHome: View {
         case .library: MacLibraryView(library: library, navigation: libraryNav)
         case .subscriptions: NavigationStack { SubscriptionsList().settingsGear() }
         case .theater: NavigationStack { TheaterPage().settingsGear() }
-        case .appleMusic: NavigationStack { AppleMusicView().navigationTitle("Apple Music").settingsGear() }
+        case .appleMusic: NavigationStack { AppleMusicView().navigationTitle("Music").settingsGear() }
         }
     }
 }

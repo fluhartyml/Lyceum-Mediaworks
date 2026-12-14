@@ -240,7 +240,7 @@ struct SubscriptionsList: View {
             }
         }
         .font(.lyceumBody)
-        .pageTitle("Subscriptions")
+        .pageTitle("Channels")
         #if os(iOS)
         .toolbar {
             if let feed = library.snapshot?.subscriptions { ToolbarItem(placement: .topBarTrailing) { checkButton(feed) } }

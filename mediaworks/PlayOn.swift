@@ -36,10 +36,12 @@ struct PlayOnMenu: View {
             }
             .pickerStyle(.inline)
         } label: {
-            Label(remote.target ?? TVRemote.thisDevice, systemImage: remote.target == nil ? deviceSymbol : "appletv")
+            // REM  Amber 05.016 (5) LOCKED: the button is plainly named "Devices" (shown and spoken); the picked device is its value.
+            Label("Devices", systemImage: remote.target == nil ? deviceSymbol : "appletv")
                 .labelStyle(.titleAndIcon)
         }
-        .accessibilityLabel("Play On")
+        .accessibilityLabel("Devices")
+        .accessibilityHint(tvs.isEmpty ? PlayOnNotice.findTV : "")
         .accessibilityValue(remote.target ?? TVRemote.thisDevice)
         .accessibilityIdentifier("playOn")
     }

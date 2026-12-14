@@ -72,7 +72,7 @@ final class mediaworksUITests: XCTestCase {
         snap("1 Tabs", app)
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "The iPad uses Apple's own tab customization")
         let tabs = app.tabBars.firstMatch
-        let names = ["Media", "Library", "Subscriptions", "Theater", "Apple Music"]
+        let names = ["Media", "Library", "Channels", "Theater", "Music"]
         for name in names { XCTAssertTrue(tabs.buttons[name].exists, "No \(name) tab") }
         XCTAssertFalse(tabs.buttons["More"].exists, "iOS added a More tab")
         for name in names {
@@ -93,7 +93,7 @@ final class mediaworksUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(tabs.waitForExistence(timeout: 30))
         XCTAssertFalse(tabs.buttons["Theater"].exists, "Theater came back after a relaunch")
-        XCTAssertLessThan(tabs.buttons["Subscriptions"].frame.minX, tabs.buttons["Library"].frame.minX, "The new order was not kept")
+        XCTAssertLessThan(tabs.buttons["Channels"].frame.minX, tabs.buttons["Library"].frame.minX, "The new order was not kept")
         snap("4 After relaunch", app)
     }
     #endif
@@ -107,8 +107,8 @@ final class mediaworksUITests: XCTestCase {
         app.launchArguments += ["-librarySource", "mac"]
         app.launch()
         func open() {
-            XCTAssertTrue(app.buttons["Subscriptions"].firstMatch.waitForExistence(timeout: 30))
-            app.buttons["Subscriptions"].firstMatch.tap()
+            XCTAssertTrue(app.buttons["Channels"].firstMatch.waitForExistence(timeout: 30))
+            app.buttons["Channels"].firstMatch.tap()
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Monday, December 7'")).firstMatch.tap()
         }
         func top(_ name: String) -> CGFloat { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name)).allElementsBoundByIndex.map(\.frame.minY).filter { $0 > 0 }.max() ?? 0 }
@@ -136,8 +136,8 @@ final class mediaworksUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "mac"]
         app.launch()
-        XCTAssertTrue(app.buttons["Subscriptions"].firstMatch.waitForExistence(timeout: 30))
-        app.buttons["Subscriptions"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Channels"].firstMatch.waitForExistence(timeout: 30))
+        app.buttons["Channels"].firstMatch.tap()
         let monday = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Monday, December 7'")).firstMatch
         XCTAssertTrue(monday.waitForExistence(timeout: 5))
         snap("1 Counts", app)
@@ -398,9 +398,9 @@ final class mediaworksUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "mac"]
         app.launch()
-        XCTAssertTrue(app.buttons["Subscriptions"].firstMatch.waitForExistence(timeout: 30), "No tabs")
+        XCTAssertTrue(app.buttons["Channels"].firstMatch.waitForExistence(timeout: 30), "No tabs")
         sleep(2)
-        app.buttons["Subscriptions"].firstMatch.tap(); sleep(2)
+        app.buttons["Channels"].firstMatch.tap(); sleep(2)
         snap("S1 Subscriptions", app)
         XCTAssertTrue(app.buttons["refreshSubscriptions"].firstMatch.isHittable, "Check for New Videos is not in the top bar")
         app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Monday' AND elementType IN {9, 48, 75}")).firstMatch.tap(); sleep(2)
@@ -581,9 +581,9 @@ final class mediaworksUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "mac"]
         app.launch()
-        XCTAssertTrue(app.buttons["Subscriptions"].firstMatch.waitForExistence(timeout: 30), "No tabs")
+        XCTAssertTrue(app.buttons["Channels"].firstMatch.waitForExistence(timeout: 30), "No tabs")
         sleep(3)
-        app.buttons["Subscriptions"].firstMatch.tap(); sleep(2)
+        app.buttons["Channels"].firstMatch.tap(); sleep(2)
         func open(_ day: String) {
             app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND elementType IN {9, 48, 75}", day)).firstMatch.tap(); sleep(2)
         }
@@ -609,7 +609,7 @@ final class mediaworksUITests: XCTestCase {
         says("“First” Wasn’t Moved", "did not respond", "F3 Failed later")
         XCTAssertTrue(app.staticTexts["First"].firstMatch.exists, "First did not come back after the move")
         snap("F4 All back", app)
-        if app.navigationBars.buttons["Subscriptions"].exists { app.navigationBars.buttons["Subscriptions"].firstMatch.tap() } else { app.navigationBars.buttons.firstMatch.tap() }
+        if app.navigationBars.buttons["Channels"].exists { app.navigationBars.buttons["Channels"].firstMatch.tap() } else { app.navigationBars.buttons.firstMatch.tap() }
         sleep(2)
         open("Tuesday")
         hold("Third", "Delete"); sleep(6)
@@ -661,9 +661,9 @@ final class mediaworksUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-iconBadgeAsked", "YES", "-librarySource", "mac"]
         app.launch()
-        XCTAssertTrue(app.buttons["Subscriptions"].firstMatch.waitForExistence(timeout: 30), "No tabs")
+        XCTAssertTrue(app.buttons["Channels"].firstMatch.waitForExistence(timeout: 30), "No tabs")
         sleep(3)
-        app.buttons["Subscriptions"].firstMatch.tap(); sleep(2)
+        app.buttons["Channels"].firstMatch.tap(); sleep(2)
         app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Monday' AND elementType IN {9, 48, 75}")).firstMatch.tap(); sleep(2)
         app.staticTexts["Second"].firstMatch.press(forDuration: 1.2); sleep(1)
         app.buttons["Move to Folder…"].firstMatch.tap(); sleep(2)
@@ -790,7 +790,7 @@ final class mediaworksUITests: XCTestCase {
             app.launch()
             XCTAssertTrue(app.buttons["Library"].firstMatch.waitForExistence(timeout: 30), "No tabs")
             sleep(3)
-            let tabs = app.tabBars.firstMatch.exists ? app.tabBars.firstMatch.buttons.allElementsBoundByIndex.map(\.label) : ["Media", "Library", "Subscriptions", "Theater", "Apple Music"]
+            let tabs = app.tabBars.firstMatch.exists ? app.tabBars.firstMatch.buttons.allElementsBoundByIndex.map(\.label) : ["Media", "Library", "Channels", "Theater", "Music"]
             for tab in tabs {
                 let button = app.buttons[tab].firstMatch
                 guard button.exists, button.isHittable else { print("TAB not reachable:", tab); continue }
@@ -805,7 +805,7 @@ final class mediaworksUITests: XCTestCase {
                 guard row.exists, row.isHittable else { print("ROW not found:", words); return }
                 row.tap(); sleep(2); snap("\(name) \(picture)", app)
             }
-            app.buttons["Subscriptions"].firstMatch.tap(); sleep(1); open("Tuesday", "x1 Day")
+            app.buttons["Channels"].firstMatch.tap(); sleep(1); open("Tuesday", "x1 Day")
             app.buttons["Library"].firstMatch.tap(); sleep(1); open("New Videos", "x2 Folder"); open("Channel", "x3 Files"); open("Boats", "x4 Card")
             app.swipeUp(); sleep(1); snap("\(name) x5 Card lower", app)
             app.buttons["Media"].firstMatch.tap(); sleep(1)
@@ -826,7 +826,7 @@ final class mediaworksUITests: XCTestCase {
         app.launchArguments += ["-librarySource", "mac"]
         app.launch()
         XCTAssertTrue(app.staticTexts["From Test Mac"].waitForExistence(timeout: 30), "Needs the made-up library")
-        app.buttons["Subscriptions"].firstMatch.tap()
+        app.buttons["Channels"].firstMatch.tap()
         snap("1 Subscriptions", app)
         app.buttons["podcasts"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Remove Made-Up Show"].waitForExistence(timeout: 5), "The followed show is not listed")
@@ -1118,7 +1118,7 @@ final class mediaworksUITests: XCTestCase {
         let tabs = app.tabBars.firstMatch
         XCTAssertTrue(tabs.waitForExistence(timeout: 30), "No tab bar")
         XCTAssertTrue(app.staticTexts["From Test Mac"].waitForExistence(timeout: 10), "Needs the made-up library")
-        for name in ["Library", "Apple Music", "Settings"] { XCTAssertTrue(tabs.buttons[name].exists, "No \(name) tab") }
+        for name in ["Library", "Music", "Settings"] { XCTAssertTrue(tabs.buttons[name].exists, "No \(name) tab") }
         XCTAssertTrue(subscriptionsTab(app).exists, "No Subscriptions tab")
         let remote = XCUIRemote.shared
         for _ in 0..<6 where !tabs.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists { remote.press(.up) }
@@ -1151,7 +1151,7 @@ final class mediaworksUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["From Test Mac"].waitForExistence(timeout: 30), "Needs the made-up library")
         let check = app.buttons["refreshSubscriptions"]
-        app.buttons["Subscriptions"].firstMatch.tap()
+        app.buttons["Channels"].firstMatch.tap()
         XCTAssertTrue(check.waitForExistence(timeout: 5), "No Check for New Videos on the Subscriptions page")
         XCTAssertEqual(check.label, "Check for New Videos")
         XCTAssertTrue(app.staticTexts["checkResult"].label.hasPrefix("3 new videos"), "The result is not in plain words")
@@ -1178,7 +1178,7 @@ final class mediaworksUITests: XCTestCase {
         try XCTSkipUnless(app.staticTexts["From Test Mac"].exists, "Only runs on the made-up library")
         snap("1 Media", app)
         app.swipeUp()
-        XCTAssertTrue(app.staticTexts["Sync is Off"].waitForExistence(timeout: 3), "The sync line still asks for syncing")
+        XCTAssertTrue(app.switches["syncToThisDevice"].waitForExistence(timeout: 3), "The sync line is not a switch")
         snap("2 Media foot", app)
         app.swipeDown()
         stream.tap()
@@ -1259,7 +1259,7 @@ final class mediaworksUITests: XCTestCase {
         app.launch()
         let tabs = app.tabBars.firstMatch
         XCTAssertTrue(tabs.waitForExistence(timeout: 30), "No tab bar")
-        let musicTab = tabs.buttons["Apple Music"].firstMatch
+        let musicTab = tabs.buttons["Music"].firstMatch
         for _ in 0..<6 where !tabs.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists { remote.press(.up); sleep(1) }
         for _ in 0..<8 where !musicTab.hasFocus { remote.press(.right); sleep(1) }
         XCTAssertTrue(musicTab.hasFocus, "The Apple Music tab can't be reached")
@@ -1610,7 +1610,7 @@ final class mediaworksUITests: XCTestCase {
     #if os(tvOS)
     /// Its name ends with the unwatched count.
     private func subscriptionsTab(_ app: XCUIApplication) -> XCUIElement {
-        app.tabBars.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Subscriptions'")).firstMatch
+        app.tabBars.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Channels'")).firstMatch
     }
     #endif
 

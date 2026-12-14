@@ -33,8 +33,8 @@ enum AppModule: String, CaseIterable, Identifiable, Codable {
         case .theater: "Theater"
         #endif
         case .library: "Library"
-        case .subscriptions: "Subscriptions"
-        case .appleMusic: "Apple Music"
+        case .subscriptions: "Channels"
+        case .appleMusic: "Music"
         }
     }
 

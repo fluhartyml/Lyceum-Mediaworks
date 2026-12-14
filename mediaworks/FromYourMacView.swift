@@ -22,7 +22,23 @@ struct FromYourMacView: View {
     @State private var finder = MacFinder.shared
     @Environment(\.scenePhase) private var scenePhase
 
+    // REM  Amber 05.016 (4) LOCKED, Michael Dec 13: the title runs under the clock and "Version 1.0 · Build" was cut off. A standard
+    // REM  scroll view keeps the screen inside the safe area (the title sits below the clock) and still centers it when it all fits;
+    // REM  the version and build are one line that wraps whole, the commit and date a second line.
     var body: some View {
+        GeometryReader { geo in
+            ScrollView {
+                content.frame(minHeight: geo.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        // Back from the Settings app: search again, so turning Local Network on shows up at once.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, finder.localNetworkOff { finder.lookAgain() }
+        }
+    }
+
+    private var content: some View {
         VStack(spacing: 20) {
             Image(systemName: "macbook.and.iphone")
                 .font(.system(size: 64))
@@ -65,21 +81,21 @@ struct FromYourMacView: View {
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("checkForMac")
             }
-            Text(BuildStamp.summary)
-                .font(.lyceumBody)
-                .foregroundStyle(.secondary)
-                .lyceumSelectable()
-                .padding(.top, 24)
+            VStack(spacing: 4) {
+                Text("Version \(BuildStamp.version) · Build \(BuildStamp.number)")
+                if BuildStamp.isStamped { Text("\(BuildStamp.commit) (\(BuildStamp.branch)) · built \(BuildStamp.built)") }
+            }
+            .font(.lyceumBody)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .lyceumSelectable()
+            .padding(.top, 24)
         }
         // REM  EVERY LINE WRAPS — the first simulator run cut the title, the sentence and the build line to one line
         // REM  with "…" (his rule: no truncation; a line runs on or returns).
         .fixedSize(horizontal: false, vertical: true)
         .padding(40)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // Back from the Settings app: search again, so turning Local Network on shows up at once.
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active, finder.localNetworkOff { finder.lookAgain() }
-        }
+        .frame(maxWidth: .infinity)
     }
 
     /// The Mac the library will come from, once it is seen: the picked one, or any.
