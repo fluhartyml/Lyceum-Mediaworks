@@ -85,14 +85,12 @@ struct RestartServerRow: View {
 
     // REM  APPLE TV: ONE MAC PER LINE — his word 2026-12-11, at his TV: "it should have a carrage return here and on the next
     // REM  line say homelab b build 364". The other devices keep the dot.
-    /// Between this device's build and the server's.
-    #if os(tvOS)
+    // REM  Amber 05.004 (LOCKED, Michael Dec 13): "you need to lock it in with those directives" — under Restart Server, two separate
+    // REM  lines, "This iPhone: Build NNN" then "HomeLAB B: Build NNN", no dot joining them, so neither wraps mid-phrase. Every device now.
+    /// Between this device's build and the server's: a new line.
     static let between = "\n"
-    #else
-    static let between = " · "
-    #endif
 
-    /// "This iPhone: Build 352 · HomeLAB B: Build 350"
+    /// "This iPhone: Build 352" on one line, "HomeLAB B: Build 350" on the next.
     static func builds(here: String, mine: Int, mac: String, server: Int?, isThisMac: Bool) -> String {
         if isThisMac { return "\(here): Build \(mine)" }
         return "\(here): Build \(mine)\(between)\(mac): " + (server.map { "Build \($0)" } ?? "build not known")

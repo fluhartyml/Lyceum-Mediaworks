@@ -12,6 +12,7 @@ import Foundation
 @MainActor
 struct RestartBuildsTests {
     @Test func bothBuildsShowUnderTheButton() {
+        #expect(RestartServerRow.between == "\n")
         #expect(RestartServerRow.builds(here: "This iPhone", mine: 352, mac: "HomeLAB B", server: 350, isThisMac: false)
                 == "This iPhone: Build 352\(RestartServerRow.between)HomeLAB B: Build 350")
         #expect(RestartServerRow.builds(here: "This Mac", mine: 356, mac: "HomeLAB B", server: nil, isThisMac: true) == "This Mac: Build 356")
