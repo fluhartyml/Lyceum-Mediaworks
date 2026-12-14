@@ -147,6 +147,14 @@ final class AppleMusicPlayback {
 
     func play(_ station: Station) async { await start(station.name, station.id) { $0.queue = [station] } }
     func play(_ playlist: MusicKit.Playlist) async { await start(playlist.name, playlist.id) { $0.queue = [playlist] } }
+    /// A playlist from a song on (05.019): its songs in order from that song, or from the top; shuffled when asked.
+    func play(_ playlist: MusicKit.Playlist, tracks: [Track], startingAt track: Track? = nil, shuffled: Bool = false) async {
+        guard !tracks.isEmpty else { return }
+        await start(playlist.name, playlist.id) {
+            $0.queue = ApplicationMusicPlayer.Queue(for: tracks, startingAt: track)
+            $0.state.shuffleMode = shuffled ? .songs : .off
+        }
+    }
 
     // REM  LINE 011.05 — CryoTunes' stations, found the way CryoTunes finds them (its MusicPlaybackManager.play(station:)):
     // REM  by Apple's station ID, else by searching stations, playlists or albums in the order the station names. A year
@@ -403,8 +411,9 @@ struct AppleMusicView: View {
                         Text("No playlists in this Apple ID's Apple Music library.").foregroundStyle(.secondary)
                     }
                     ForEach(music.playlists, id: \.id) { list in
-                        Button { Task { await music.play(list) } } label: {
-                            rowLabel(list.name, "music.note.list", list.id)
+                        // REM  Amber 05.019: a row opens the playlist (AppleMusicPlaylist.swift) instead of playing at once.
+                        NavigationLink { AppleMusicPlaylistPage(playlist: list) } label: {
+                            AppleMusicPlaylistRow(playlist: list, starting: music.starting == list.id)
                         }
                     }
                 } header: {
