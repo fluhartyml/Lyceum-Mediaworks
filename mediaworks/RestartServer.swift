@@ -170,8 +170,11 @@ struct RestartServerSection: View {
             }
         }
         #else
+        // REM  Amber 05.021 LOCKED, Michael Dec 17: connection status, last sync time and build info live in this Server section now,
+        // REM  moved off the bottom of the Media tab. Shown even before a library copy is here, so the status can say so.
         if let snapshot = library?.snapshot {
             Section {
+                ServerConnectionRows(library: library)
                 RestartServerRow(mac: snapshot.macName, understands: Self.understands(snapshot.serverBuild),
                                  serverBuild: Self.number(snapshot.serverBuild)) {
                     await MacLibrary.ask(CacheRequest(op: .restartServer, device: MacLibrary.deviceName)).flatMap(Self.reply)
@@ -181,6 +184,16 @@ struct RestartServerSection: View {
                 #if os(tvOS)
                 InfoButton(Self.info)
                 #endif
+            } header: {
+                #if os(tvOS)
+                Text("Server")
+                #else
+                InfoHeader("Server", info: Self.info)
+                #endif
+            }
+        } else {
+            Section {
+                ServerConnectionRows(library: library)
             } header: {
                 #if os(tvOS)
                 Text("Server")
@@ -198,3 +211,63 @@ struct RestartServerSection: View {
 
     private static func reply(_ data: Data) -> RestartReply? { try? JSONDecoder().decode(RestartReply.self, from: data) }
 }
+
+#if !os(macOS)
+/// Amber 05.021 (locked Dec 17): connection status, last sync time and build info, moved here from the bottom of the Media tab.
+/// Each fact is its own row with the name above the value only when the text is large, so nothing squeezes into a narrow column.
+struct ServerConnectionRows: View {
+    let library: MacLibrary?
+
+    private var connection: String {
+        guard let library, let snapshot = library.snapshot else { return "No library from your Mac yet" }
+        if library.fromCloud { return "From iCloud — \(snapshot.macName) is out of reach" }
+        if library.heard == nil { return "Saved copy from \(snapshot.macName)" }
+        return "Connected to \(snapshot.macName)"
+    }
+
+    private var lastSync: String {
+        library?.snapshot?.made.formatted(date: .abbreviated, time: .shortened) ?? "Not yet"
+    }
+
+    var body: some View {
+        ServerFactRow(name: "Connection", value: connection, identifier: "serverConnection")
+        ServerFactRow(name: "Last Sync", value: lastSync, identifier: "serverLastSync")
+        #if DEBUG || TESTFLIGHT
+        // REM  The Dec 13 rule (05.016): build info only in development and TestFlight builds, never in the App Store build.
+        ServerFactRow(name: "Build", value: "\(BuildStamp.number) · \(BuildStamp.commit)", identifier: "serverBuildInfo")
+        #endif
+        if let library, !library.pending.isEmpty {
+            let n = library.pending.count
+            ServerFactRow(name: "Changes", value: "\(n) change\(n == 1 ? "" : "s") waiting for your Mac", identifier: "serverPending")
+        }
+    }
+}
+
+private struct ServerFactRow: View {
+    let name: String
+    let value: String
+    let identifier: String
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        Group {
+            if textSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).foregroundStyle(.secondary)
+                    Text(value)
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(name)
+                    Spacer(minLength: 12)
+                    Text(value).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                }
+            }
+        }
+        .font(.lyceumBody)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(identifier)
+    }
+}
+#endif

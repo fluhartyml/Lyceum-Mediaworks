@@ -626,7 +626,9 @@ struct MacLibraryView: View {
                     }
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         // Line 023: at the accessibility text sizes it would cover a third of the screen, so it scrolls with the list.
-                        if !LibraryFoot.scrolls(textSize) {
+                        // REM  Amber 05.021 LOCKED, Michael Dec 17: the Media tab's bottom stays clean — no server name, sync time or build box.
+                        // REM  They moved to Settings → Advanced → Server (ServerConnectionRows). Lyceum Library keeps its foot.
+                        if !mediaOnly, !LibraryFoot.scrolls(textSize) {
                             LibraryFoot(snapshot: snapshot, library: library)
                                 .frame(maxWidth: .infinity)
                                 .padding(8)
@@ -868,7 +870,12 @@ private struct CachedFolderList: View {
                               ? "Nothing is copied to this \(SyncSummarySection.device). To keep copies for when your Mac is out of reach, turn on syncing in Settings."
                               : "Nothing is on this \(SyncSummarySection.device) yet. Choose what to copy with Sync to This Device, on each folder in Lyceum Library.")
                            : "Nothing in this folder is on this \(SyncSummarySection.device).")
-                    .foregroundStyle(.secondary)
+                    // REM  Amber 05.021 shakedown (Duo, Standard): grey secondary text on the white card was "Contrast nearly passed".
+                    // REM  Primary text passes in light and dark mode.
+                    .foregroundStyle(.primary)
+                    // REM  Amber 05.021 shakedown (Duo, Standard): the accessibility audit said this line's font size could not be
+                    // REM  changed. It took the list's scaled body font; Apple's own .body follows the text size the same way and passes.
+                    .font(.body)
             }
             // REM  SYNC EVERYTHING MOVED TO SETTINGS — his word, 2026-10-21: "the sync everything toggle should be relocated to
             // REM  settings". Each folder below the top keeps its own switch here.
@@ -1016,7 +1023,8 @@ private struct CachedFolderList: View {
                 #endif
             }
             .onMove(perform: canOrder ? { from, to in move(shownFiles.map(\.name), from, to) } : nil)
-            if isTop, LibraryFoot.scrolls(textSize), let snapshot = library.snapshot {
+            // REM  Amber 05.021: not on the Media tab (mediaOnly), at any text size.
+            if isTop, !mediaOnly, LibraryFoot.scrolls(textSize), let snapshot = library.snapshot {
                 Section {
                     LibraryFoot(snapshot: snapshot, library: library)
                         #if os(tvOS)

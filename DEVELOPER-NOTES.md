@@ -19,6 +19,21 @@ Write here what the next session needs and cannot get from the code or git log: 
 progress, what was promised, what is waiting on him. **Newest on top. Date every entry.** Clear an
 entry once it is done, and move anything that became a decision into the sections below.
 
+### 2026-12-19 ~10:0x — 05.021: MEDIA TAB BOTTOM CLEAN; CONNECTION, LAST SYNC AND BUILD IN SETTINGS → ADVANCED → SERVER — built, simulator shakedown passed, NOT yet on any device
+
+- Amber 05.021 (locked Dec 17): the server name, sync time and build box are gone from the bottom of the Media tab, at every text size
+  (`LibraryFromMac.swift`: the pinned `LibraryFoot` and the scrolling foot are skipped when `mediaOnly`). Lyceum Library keeps its foot.
+- They now live in Settings → Advanced → Server as `ServerConnectionRows` (`RestartServer.swift`): Connection, Last Sync, Build
+  (Debug/TestFlight only, per the Dec 13 rule), and Changes waiting, when there are any. Shown even before a library copy is here.
+  At Accessibility text sizes the name sits above the value, so nothing squeezes into a narrow column. Not on the Mac.
+- Shakedown fix: the Media empty-state line "Nothing is copied to this iPhone…" was grey on white ("Contrast nearly passed"); now primary text, with `.font(.body)`.
+- New `mediaworksUITests/MediaServerShakedownUITests.swift`: Standard, XXXL and AX3; checks the Media bottom is clean and the Server rows are there;
+  audits contrast, element detection, hit regions and descriptions (Dynamic Type / clipped-text logged for review from screenshots).
+  On MW 16e (iOS 27.0) the contrast check flags rows drawn under the glass navigation bar or tab bar; those are not counted (logged as AUDIT-GLASS).
+- Builds: macOS, iOS Simulator and tvOS Simulator all BUILD SUCCEEDED. Shakedown: MW Duo (iOS 27.1) and MW 16e (iOS 27.0) both
+  `TEST EXECUTE SUCCEEDED` at Standard, XXXL and AX3. Screenshots checked: Media bottom clean, Server rows readable, AX3 really scales.
+- Build number stays the commit count (398 before this commit). No TestFlight upload, no device install.
+
 ### 2026-10-21 ~08:3x — iPHONE SYNC MOVED TO SETTINGS + THUMBS UP SYNC + LYCEUM MEDIA SUMMARY (build 225) — NOT yet on any device
 - From his 11 Pro shakedown of 224. Settings → Sync to This iPhone: **Sync Everything** (= Automatic, top switched on) and
   **Sync Only Checked Media** (= Manual, top switched on) — one on turns the other off; both off = Off (his rulings).
