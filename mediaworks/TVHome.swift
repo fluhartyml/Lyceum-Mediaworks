@@ -409,7 +409,8 @@ final class TVTheater {
     @ObservationIgnored private var networkName: String?
 
     private func remoteState(for device: String?) -> RemoteState {
-        let mode = ListenMode(rawValue: UserDefaults.standard.string(forKey: ListenMode.key) ?? "") ?? .automatic
+        let mode = ListenMode.effective(ListenMode(rawValue: UserDefaults.standard.string(forKey: ListenMode.key) ?? "") ?? .automatic,
+                                       processing: UserDefaults.standard.bool(forKey: ListenMode.processingKey))
         return RemoteState(tvName: networkName ?? UIDevice.current.name, path: current, isPlaying: isPlaying,
                            access: RemoteAccess.shared.state(device), elapsed: elapsed, duration: duration,
                            listening: current.map { mode.isListening(to: kind($0)) }, visualizer: saver.visualizer?.title,
@@ -453,7 +454,9 @@ struct TVPlayer: View {
     @AppStorage("tvAlwaysShowFileName") private var alwaysShowFileName = false
     @AppStorage(ListenMode.processingKey) private var processing = false
     @AppStorage(ListenMode.key) private var listenMode = ListenMode.automatic
-    private var listening: Bool { listenMode.isListening(to: theater.current.flatMap { library.snapshot?.file(at: $0) }) }
+    private var listening: Bool {
+        ListenMode.effective(listenMode, processing: processing).isListening(to: theater.current.flatMap { library.snapshot?.file(at: $0) })
+    }
     /// Apple's bar is on the screen.
     @State private var barShown = false
     private var usesApplePlayer: Bool {
@@ -927,31 +930,34 @@ struct TVSettingsSheet: View {
 struct TVAdvancedSettings: View {
     @AppStorage(ListenMode.processingKey) private var processing = false
     @AppStorage(ListenMode.key) private var listenMode = ListenMode.automatic
-    private var remoteMode: RemoteMode { RemoteMode.current(listen: listenMode, processing: processing) }
-
-    private static let remoteModeWords = """
-        Automatic: Listen controls for songs and audio podcasts; normal rating for videos, music videos included.
-        Listen: Listen controls for everything, with no rating. ◀︎ and ▶︎ switch tracks, or skip a podcast back 15 seconds and ahead 30; ▲ and ▼ change the visualizer's colors.
-        Processing: fast video sorting. 👍 and 👎 both uncheck the video and play the next one, and Move to Trash is on Apple's video player bar.
-        """
-
     var body: some View {
         Form {
             TVListHeading(title: "Advanced")
             Section("Navigation") { AdvancedNavigationToggle() }
-            // REM  REMOTE MODE — the Listen Mode picker (his 11-14) and the Media File Processing switch (his 2026-10-15) became one
-            // REM  choice of three (RemoteMode, ListenMode.swift), kept in the same two settings. The words are on screen under the
-            // REM  picker, as Media File Processing had them (his ask 2026-12-07), and describe Apple's video player (027).
-            Section("Remote Mode") {
-                SettingPicker("Remote Mode", shown: remoteMode.title, selection: Binding(get: { remoteMode }, set: { choice in
-                    listenMode = choice.listen
-                    processing = choice.processing
-                })) {
-                    ForEach(RemoteMode.allCases) { Text($0.title).tag($0) }
+            // REM  MEDIA FILE PROCESSING ABOVE LISTEN MODE — his yes, 2026-12-22: the switch that controls comes first, and while it
+            // REM  is on Listen Mode shows Off and is dimmed (Apple's .disabled), without changing the saved Listen Mode choice.
+            // REM  THE WORDS ARE ON SCREEN HERE, NOT UNDER AN (i) — his ask 2026-12-07 (relayed by Grok). A Toggle's second Text is
+            // REM  Apple's subtitle; a footer can't take focus on the TV (simulator, 2026-12-07). The words describe Apple's video
+            // REM  player (027), where Move to Trash is on the player bar.
+            Section("Rating with the remote") {
+                Toggle(isOn: $processing) {
+                    Text("Media File Processing")
+                    Text("""
+                        On: 👍 and 👎 both uncheck the file and play the next one, and Move to Trash is on Apple's video player bar. Listen Mode is off while this is on.
+                        Off: only 👎 unchecks and plays the next one.
+                        Thumbs Down creates a playlist, the same as Thumbs Up.
+                        """)
+                        .font(.body)
+                        .foregroundStyle(Color.primary)   // .secondary faded the tint to near white on the focused row
                 }
-                Text(Self.remoteModeWords)
-                    .font(.body)
-                    .foregroundStyle(Color.primary)   // .secondary faded the tint to near white on the focused row
+            }
+            // REM  LISTEN MODE (his 11-14) — see TVPlayer.handle.
+            Section("Listen Mode") {
+                SettingPicker("Listen Mode", shown: processing ? ListenMode.off.title : listenMode.title, selection: $listenMode) {
+                    ForEach(ListenMode.allCases) { Text($0.title).tag($0) }
+                }
+                .disabled(processing)
+                InfoButton("Automatic — Listen Mode comes on when a song or an audio podcast plays, and goes off when a video plays. Music videos are videos.\n\nIn Listen Mode, ◀︎ and ▶︎ go to the previous and next song, and ▲ and ▼ change the visualizer's colors. For a podcast, ◀︎ goes back 15 seconds and ▶︎ ahead 30; hold them to change episodes. The remote doesn't rate songs in this mode.\n\nOn — Listen Mode for everything.\n\nOff — the remote always works as set above: ▲ 👍, ▼ 👎, ◀︎ and ▶︎ 5 seconds back and ahead.\n\nWhile Media File Processing is on, Listen Mode is off.")
             }
             // REM  BUFFER BEFORE PLAYING — his word 2026-11-09 (StartBuffer.swift).
             Section("Buffer before playing") { StartBufferPicker() }

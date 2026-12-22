@@ -17,7 +17,7 @@ enum ListenMode: String, CaseIterable, Identifiable {
 
     // REM  A new name on purpose: the old on/off switch ("tvListenMode") is left behind, so everyone starts on Automatic.
     static let key = "tvListenModeChoice"
-    /// Media File Processing, now the Processing choice of Remote Mode (Settings → Advanced).
+    /// Media File Processing (Settings → Advanced). While it is on, Listen Mode counts as Off.
     static let processingKey = "tvMediaProcessing"
     static let back: Double = 15, ahead: Double = 30
 
@@ -29,6 +29,10 @@ enum ListenMode: String, CaseIterable, Identifiable {
         case .off: "Off"
         }
     }
+
+    /// The mode in effect: Off while Media File Processing is on, so the two can never conflict and audio files can be
+    /// processed too. The saved choice is kept, and comes back when processing is turned off.
+    static func effective(_ mode: ListenMode, processing: Bool) -> ListenMode { processing ? .off : mode }
 
     func isListening(to file: CachedFile?) -> Bool {
         switch self {
@@ -45,30 +49,4 @@ nonisolated extension LibrarySnapshot {
         guard let file = file(at: path), file.kind == "audio" else { return false }
         return file.info?.mediaKind == "Podcast" || subscriptions?.days.contains { $0.paths.contains(path) } == true
     }
-}
-
-/// Settings → Advanced → Remote Mode: one choice in place of the Listen Mode picker and the Media File Processing switch.
-/// It is kept in the same two settings, so the player and the remote read what they always did:
-/// Automatic = Listen Mode Automatic, processing off · Listen = Listen Mode On, processing off · Processing = processing on.
-enum RemoteMode: String, CaseIterable, Identifiable {
-    case automatic, listen, processing
-
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .automatic: "Automatic"
-        case .listen: "Listen"
-        case .processing: "Processing"
-        }
-    }
-
-    /// Processing wins when both were on before, as the player does for a video only when it is not listening; so Listen Mode On
-    /// with processing on reads as Listen. The old Listen Mode Off reads as Automatic.
-    static func current(listen: ListenMode, processing: Bool) -> RemoteMode {
-        if listen == .on { return .listen }
-        return processing ? .processing : .automatic
-    }
-
-    var listen: ListenMode { self == .listen ? .on : .automatic }
-    var processing: Bool { self == .processing }
 }
