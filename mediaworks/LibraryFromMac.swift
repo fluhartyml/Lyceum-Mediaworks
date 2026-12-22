@@ -640,6 +640,7 @@ struct MacLibraryView: View {
                     // REM  and Info are only at the foot of the pages below it, where Back goes back a page.
             }
             .environment(library)
+            .environment(nav)
             #if os(tvOS)
             .onChange(of: nav.route, initial: true) { TVPageNow.shared.route = nav.route }
             #endif

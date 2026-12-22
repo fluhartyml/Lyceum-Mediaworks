@@ -62,6 +62,26 @@ nonisolated enum ContinueList {
         return ordered[at + 1].path
     }
 
+    // REM  AMBER LINE 056 LOCKED: a TV episode belongs to a show by its Show tag, or by its TV Show kind or Season/Episode tags.
+    static func isEpisode(_ file: CachedFile) -> Bool {
+        guard file.isVideo, !isMusicVideo(file), let info = file.info else { return false }
+        return info.show?.isEmpty == false || info.mediaKind == "TV Show" || info.season != nil || info.episode != nil
+    }
+
+    /// The show's episodes in the folder holding `path`, in order: by season and episode number, or the folder's order when
+    /// they are not numbered (the same order nextEpisode uses). With a Show tag, only that show's episodes.
+    static func showEpisodes(of path: String, in snapshot: LibrarySnapshot) -> [String] {
+        guard let file = snapshot.file(at: path), isEpisode(file) else { return [] }
+        let show = file.info?.show.flatMap { $0.isEmpty ? nil : $0 }
+        let episodes = snapshot.siblings(of: path).compactMap { other -> (path: String, season: Int, episode: Int)? in
+            guard let each = snapshot.file(at: other), isEpisode(each) else { return nil }
+            if let show, each.info?.show != show { return nil }
+            return (other, each.info?.season ?? 0, each.info?.episode ?? 0)
+        }
+        let ordered = episodes.allSatisfy { $0.episode > 0 } ? episodes.sorted { ($0.season, $0.episode) < ($1.season, $1.episode) } : episodes
+        return ordered.map(\.path)
+    }
+
     /// The cards to show: resumes and next episodes, the one stopped last first, then the music videos' playlist.
     static func cards(_ list: [String: ContinueEntry], in snapshot: LibrarySnapshot, played: (String) -> Bool = { _ in false },
                       place: (String) -> PlayPositions.Mark?) -> [ContinueCard] {
@@ -148,6 +168,50 @@ final class ContinueWatching {
         return ContinueList.cards(list, in: snapshot, played: { PlayedMarks.shared.has($0) }) { PlayPositions.shared.place($0) }
     }
 
+    // REM  AMBER LINE 056 LOCKED: what plays on after a Continue Watching title — the same from the row and the tvOS Top Shelf.
+    // REM  · MUSIC VIDEOS keep the playlist card's remaining queue, so the next music video follows.
+    // REM  · TV EPISODES go on through the rest of that show, in order, starting at the one picked.
+    // REM  · MOVIES AND THE REST keep what they had: the rest of Continue Watching queued after them.
+    func queue(for path: String, in snapshot: LibrarySnapshot?) -> [String] {
+        guard let snapshot, let file = snapshot.file(at: path) else { return [path] }
+        let cards = cards(in: snapshot)
+        if let card = cards.first(where: { $0.isPlaylist && $0.queue.contains(path) }),
+           let at = card.queue.firstIndex(of: path) {
+            return Array(card.queue[at...])
+        }
+        if ContinueList.isMusicVideo(file) {
+            let videos = snapshot.siblings(of: path).filter { other in snapshot.file(at: other).map { $0.isVideo && $0.isChecked && ContinueList.isMusicVideo($0) } == true }
+            return videos.firstIndex(of: path).map { Array(videos[$0...]) } ?? [path]
+        }
+        let episodes = ContinueList.showEpisodes(of: path, in: snapshot)
+        if let at = episodes.firstIndex(of: path) {
+            let rest = episodes[at...].filter { snapshot.file(at: $0)?.isChecked ?? true }
+            return rest.contains(path) ? rest : [path] + rest
+        }
+        let paths = cards.map(\.path)
+        return paths.contains(path) ? paths : [path]
+    }
+
+    /// Whether the card is a TV episode, for Go to Show and Mark All as Watched.
+    func isEpisode(_ path: String, in snapshot: LibrarySnapshot?) -> Bool {
+        snapshot?.file(at: path).map(ContinueList.isEpisode) ?? false
+    }
+
+    /// Mark as Watched: marked on every device, and off the Continue Watching row.
+    func markWatched(_ card: ContinueCard) {
+        PlayedMarks.shared.set(card.path, watched: true)
+        remove(card)
+    }
+
+    /// Mark All as Watched: every episode of the card's show, and the show's cards off the row.
+    func markShowWatched(_ card: ContinueCard, in snapshot: LibrarySnapshot?) {
+        guard let snapshot else { return }
+        let episodes = ContinueList.showEpisodes(of: card.path, in: snapshot)
+        for path in episodes { PlayedMarks.shared.set(path, watched: true) }
+        for other in cards(in: snapshot) where episodes.contains(other.path) { remove(other) }
+        remove(card)
+    }
+
     /// Off the row on every device, whatever the card stands for.
     func remove(_ card: ContinueCard) {
         change(Dictionary(card.sources.compactMap { path in list[path].map { (path, ContinueEntry(opened: $0.opened, removed: .now)) } }, uniquingKeysWith: { a, _ in a }))
@@ -197,9 +261,22 @@ final class ContinueWatching {
 }
 
 /// The row: a picture, the title, how far in, and the time left. One press plays from there.
+/// Line 056: Go to Show on the Mac — the Lyceum-relative folder to open in the Library, set by ContinueWatchingRow and
+/// opened by the Mac's library view (FolderView's library, or HybridLibraryView on a Mac with no library folder of its own).
+@MainActor
+@Observable
+final class ShowFolderRequest {
+    static let shared = ShowFolderRequest()
+    var folder: String?
+}
+
 struct ContinueWatchingRow: View {
     let snapshot: LibrarySnapshot?
     let play: (_ path: String, _ queue: [String]) -> Void
+    /// Go to Show on iPhone, iPad and Apple TV: the library tab's pages (LibraryNavigation). Not passed on the Mac.
+    #if !os(macOS)
+    @Environment(LibraryNavigation.self) private var navigation: LibraryNavigation?
+    #endif
 
     // REM  PICTURE TWICE AS BIG, TEXT AS IS — his ask 2026-12-12 on the living room Apple TV: "why is it blurry? and can the
     // REM  text stay as is but the image be 2x?" The cards are twice as wide (was 380 / 200); the font is unchanged.
@@ -211,19 +288,28 @@ struct ContinueWatchingRow: View {
 
     var body: some View {
         let cards = ContinueWatching.shared.cards(in: snapshot)
-        let paths = cards.map(\.path)
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: gap) {
                 ForEach(cards, id: \.path) { item in
                     let path = item.path
                     if let file = snapshot?.file(at: path) {
-                        Button { play(path, item.isPlaylist ? item.queue : paths) } label: { card(file, item: item, at: PlayPositions.shared.place(path)?.seconds ?? 0) }
+                        Button { play(path, ContinueWatching.shared.queue(for: path, in: snapshot)) } label: { card(file, item: item, at: PlayPositions.shared.place(path)?.seconds ?? 0) }
                             #if os(tvOS)
                             .buttonStyle(.card)
                             #else
                             .buttonStyle(.plain)
                             #endif
                             .accessibleContextMenu {
+                                // Line 056: Go to Show, Mark as Watched, Mark All as Watched, then Remove from Continue Watching.
+                                let episode = ContinueWatching.shared.isEpisode(path, in: snapshot)
+                                let folder = (path as NSString).deletingLastPathComponent
+                                if episode, !folder.isEmpty {
+                                    Button { goToShow(folder) } label: { Label("Go to Show", systemImage: "tv") }
+                                }
+                                Button { ContinueWatching.shared.markWatched(item) } label: { Label("Mark as Watched", systemImage: "checkmark.circle") }
+                                if episode {
+                                    Button { ContinueWatching.shared.markShowWatched(item, in: snapshot) } label: { Label("Mark All as Watched", systemImage: "checkmark.circle.fill") }
+                                }
                                 Button { ContinueWatching.shared.remove(item) } label: { Label("Remove from Continue Watching", systemImage: "minus.circle") }
                             }
                             .accessibilityIdentifier("continueWatching")
@@ -235,6 +321,26 @@ struct ContinueWatchingRow: View {
         .scrollIndicators(.hidden)
         .scrollClipDisabled()
     }
+
+    /// Opens the folder holding the episode, the show's page in the library.
+    private func goToShow(_ folder: String) {
+        #if os(macOS)
+        ShowFolderRequest.shared.folder = folder
+        #else
+        navigation?.route = route(to: folder)
+        #endif
+    }
+
+    #if !os(macOS)
+    /// The folder's page, with each folder above it, so Back goes up one folder at a time as when browsing there.
+    private func route(to folder: String) -> [LibraryRoute] {
+        var parts: [String] = []
+        return folder.split(separator: "/").map { part in
+            parts.append(String(part))
+            return LibraryRoute.folder(parts.joined(separator: "/"))
+        }
+    }
+    #endif
 
     private func card(_ file: CachedFile, item: ContinueCard, at seconds: Double) -> some View {
         let path = item.path

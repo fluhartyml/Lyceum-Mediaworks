@@ -40,9 +40,11 @@ struct TVHome: View {
     private func openFromShelf() {
         guard let path = shelfPick, library.snapshot?.file(at: path) != nil else { return }
         shelfPick = nil
-        var queue = ContinueWatching.shared.paths(in: library.snapshot)
+        // Line 056: the same queue as the Continue Watching row — music videos keep their playlist, TV episodes go on
+        // through the rest of the show.
+        var queue = ContinueWatching.shared.queue(for: path, in: library.snapshot)
         // Line 014: a New Today pick goes on through its day.
-        if !queue.contains(path), let feed = library.snapshot?.subscriptions, let day = feed.days.first(where: { $0.paths.contains(path) }) {
+        if queue == [path], !ContinueWatching.shared.paths(in: library.snapshot).contains(path), let feed = library.snapshot?.subscriptions, let day = feed.days.first(where: { $0.paths.contains(path) }) {
             queue = library.playable(feed.paths(day, newestFirst: UserDefaults.standard.bool(forKey: SubscriptionOrder.key)))
         }
         theater.play(path, in: queue.contains(path) ? queue : [path])
@@ -449,7 +451,7 @@ struct TVPlayer: View {
     @State private var moving = false
     @State private var showStats = false
     @AppStorage("tvAlwaysShowFileName") private var alwaysShowFileName = false
-    @AppStorage("tvMediaProcessing") private var processing = false
+    @AppStorage(ListenMode.processingKey) private var processing = false
     @AppStorage(ListenMode.key) private var listenMode = ListenMode.automatic
     private var listening: Bool { listenMode.isListening(to: theater.current.flatMap { library.snapshot?.file(at: $0) }) }
     /// Apple's bar is on the screen.
@@ -923,36 +925,33 @@ struct TVSettingsSheet: View {
 
 /// Settings → Advanced on the Apple TV: the power-user choices (his 2026-12-09 "power users" section).
 struct TVAdvancedSettings: View {
-    @AppStorage("tvMediaProcessing") private var processing = false
+    @AppStorage(ListenMode.processingKey) private var processing = false
     @AppStorage(ListenMode.key) private var listenMode = ListenMode.automatic
+    private var remoteMode: RemoteMode { RemoteMode.current(listen: listenMode, processing: processing) }
+
+    private static let remoteModeWords = """
+        Automatic: Listen controls for songs and audio podcasts; normal rating for videos, music videos included.
+        Listen: Listen controls for everything, with no rating. ◀︎ and ▶︎ switch tracks, or skip a podcast back 15 seconds and ahead 30; ▲ and ▼ change the visualizer's colors.
+        Processing: fast video sorting. 👍 and 👎 both uncheck the video and play the next one, and Move to Trash is on Apple's video player bar.
+        """
 
     var body: some View {
         Form {
             TVListHeading(title: "Advanced")
             Section("Navigation") { AdvancedNavigationToggle() }
-            // REM  LISTEN MODE (his 11-14) — see TVPlayer.handle.
-            Section("Listen Mode") {
-                SettingPicker("Listen Mode", shown: listenMode.title, selection: $listenMode) {
-                    ForEach(ListenMode.allCases) { Text($0.title).tag($0) }
+            // REM  REMOTE MODE — the Listen Mode picker (his 11-14) and the Media File Processing switch (his 2026-10-15) became one
+            // REM  choice of three (RemoteMode, ListenMode.swift), kept in the same two settings. The words are on screen under the
+            // REM  picker, as Media File Processing had them (his ask 2026-12-07), and describe Apple's video player (027).
+            Section("Remote Mode") {
+                SettingPicker("Remote Mode", shown: remoteMode.title, selection: Binding(get: { remoteMode }, set: { choice in
+                    listenMode = choice.listen
+                    processing = choice.processing
+                })) {
+                    ForEach(RemoteMode.allCases) { Text($0.title).tag($0) }
                 }
-                InfoButton("Automatic — Listen Mode comes on when a song or an audio podcast plays, and goes off when a video plays. Music videos are videos.\n\nIn Listen Mode, ◀︎ and ▶︎ go to the previous and next song, and ▲ and ▼ change the visualizer's colors. For a podcast, ◀︎ goes back 15 seconds and ▶︎ ahead 30; hold them to change episodes. The remote doesn't rate songs in this mode.\n\nOn — Listen Mode for everything.\n\nOff — the remote always works as set below: ▲ 👍, ▼ 👎, ◀︎ and ▶︎ 5 seconds back and ahead.")
-            }
-            // REM  THE WORDS ARE ON SCREEN HERE, NOT UNDER AN (i) — his ask 2026-12-07 (relayed by Grok): Media File Processing says
-            // REM  what it does right underneath, with Apple's own parts, and says that Thumbs Down makes a playlist the same as
-            // REM  Thumbs Up. Only this switch; the others keep their (i) (his 2026-10-18).
-            // REM  IN THE ROW, NOT A SECTION FOOTER: a footer can't take focus, so on the TV it ran off the bottom of this small
-            // REM  panel with no way to scroll to it (simulator, 2026-12-07). A Toggle's second Text is Apple's subtitle.
-            Section("Rating with the remote") {
-                Toggle(isOn: $processing) {
-                    Text("Media File Processing")
-                    Text("""
-                        On: 👍 and 👎 both uncheck the file and play the next one. Hold the center button for Move to Trash.
-                        Off: only 👎 unchecks and plays the next one.
-                        Thumbs Down creates a playlist, the same as Thumbs Up.
-                        """)
-                        .font(.body)
-                        .foregroundStyle(Color.primary)   // .secondary faded the tint to near white on the focused row
-                }
+                Text(Self.remoteModeWords)
+                    .font(.body)
+                    .foregroundStyle(Color.primary)   // .secondary faded the tint to near white on the focused row
             }
             // REM  BUFFER BEFORE PLAYING — his word 2026-11-09 (StartBuffer.swift).
             Section("Buffer before playing") { StartBufferPicker() }

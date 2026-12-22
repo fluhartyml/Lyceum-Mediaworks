@@ -188,6 +188,12 @@ struct HybridLibraryView: View {
             }
         }
         .font(.lyceumBody)
+        // Line 056: Go to Show from a Continue Watching card opens the show's folder.
+        .onChange(of: ShowFolderRequest.shared.folder) {
+            guard let folder = ShowFolderRequest.shared.folder else { return }
+            ShowFolderRequest.shared.folder = nil
+            place = .folder(folder)
+        }
         .onAppear {
             if let saved = try? JSONDecoder().decode(TableColumnCustomization<Row>.self, from: savedColumns) { columns = saved }
             restoreSort()

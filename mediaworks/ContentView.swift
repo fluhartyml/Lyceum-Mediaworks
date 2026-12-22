@@ -259,6 +259,12 @@ struct ContentView: View {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { Task { await library.refreshIfChanged() } }
             }
+            // Line 056: Go to Show from a Continue Watching card opens the show's folder.
+            .onChange(of: ShowFolderRequest.shared.folder) {
+                guard let folder = ShowFolderRequest.shared.folder, let root = library.root?.url else { return }
+                ShowFolderRequest.shared.folder = nil
+                library.selection = FolderNode(url: root.appending(path: folder, directoryHint: .isDirectory))
+            }
         } detail: {
             if let folder = library.selection {
                 FolderView(folder: folder,
