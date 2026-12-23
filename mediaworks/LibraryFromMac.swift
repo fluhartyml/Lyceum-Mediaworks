@@ -1865,6 +1865,33 @@ private struct CachedFileView: View {
         }
     }
 
+    /// 056c: the plain notice for an unchecked file; the Check button sits below it.
+    private var uncheckedNotice: some View {
+        Text("Unchecked — not in rotation.")
+            .foregroundStyle(.secondary)
+    }
+
+    // REM  056c CHECK ON THE INFO CARD — his word Dec 23, 2026: checking an unchecked file back by tapping 👍 "That's not
+    // REM  intuitive". A plain Check / Uncheck button that sends the same .check / .uncheck the row checkbox sends to the Mac.
+    private var checkButton: some View {
+        Button { library.change(file.isChecked ? .uncheck : .check, current) } label: {
+            Label(file.isChecked ? "Uncheck" : "Check",
+                  systemImage: file.isChecked ? "checkmark.square.fill" : "square")
+        }
+        .accessibilityLabel(file.isChecked ? "Checked — uncheck" : "Unchecked — check")
+        .accessibilityIdentifier("infoCardCheck")
+    }
+
+    /// True for a library file the Mac keeps a check mark for (not one of this device's own videos).
+    private var showsCheck: Bool {
+        guard file.isMedia else { return false }
+        #if os(iOS)
+        return !MyVideos.isOwn(current)
+        #else
+        return true
+        #endif
+    }
+
     // REM  WATCHLISTS — amber A-041. One button on the file's card opens the list of watchlists to put it in or take it out.
     private var watchlistButton: some View {
         let count = library.watchlistNames.filter { library.isIn($0, current) }.count
@@ -1948,10 +1975,9 @@ private struct CachedFileView: View {
             VStack(alignment: .leading, spacing: 14) {
                 #if os(iOS)
                 // REM  PLAY — this device's copy (platforms 002c, P02). Next / Previous step through the copies in the same folder.
-                if file.isMedia, let phone, !file.isChecked {
+                if file.isMedia, phone != nil, !file.isChecked {
                     // REM  PL9: unchecked = not synchronized = not playable, on every device.
-                    Text("Unchecked — not synchronized, so it does not play. Check it, or 👍 it, to put it back in rotation.")
-                        .foregroundStyle(.secondary)
+                    uncheckedNotice
                 } else if file.isMedia, let phone {
                     // REM  Plays this device's copy when it has one; otherwise streams from the Mac (N05).
                     let around = library.playable(queue ?? library.snapshot?.siblings(of: current) ?? [current])
@@ -1974,6 +2000,7 @@ private struct CachedFileView: View {
                 #endif
                 #if os(tvOS)
                 // REM  APPLE TV: Play streams from the Mac into Apple's own TV player (Siri Remote controls) — 004a, 004d.
+                if file.isMedia, !file.isChecked { uncheckedNotice }
                 if file.isMedia {
                     Button {
                         stopPreview()
@@ -1998,6 +2025,14 @@ private struct CachedFileView: View {
                     .buttonStyle(.bordered)
                 }
                 #endif
+                // REM  056c: Check / Uncheck right above 👍 / 👎, prominent while the file is unchecked.
+                if showsCheck {
+                    if file.isChecked {
+                        checkButton.buttonStyle(.bordered)
+                    } else {
+                        checkButton.buttonStyle(.borderedProminent)
+                    }
+                }
                 if file.isMedia {
                     // REM  👍 checks the file and adds it to "Thumbs Up"; 👎 unchecks it — "thats the point of thumbs downing it
                     // REM  to take it out of synch rotation." Nothing is ever deleted (platforms 001c).
@@ -2029,8 +2064,11 @@ private struct CachedFileView: View {
                     }
                     #endif
                     #endif
-                    Text(file.isChecked ? "Checked — in sync rotation" : "Unchecked — out of sync rotation")
-                        .foregroundStyle(.secondary)
+                    // REM  056c: an unchecked file already says so at the top, so the line is only for a checked one.
+                    if file.isChecked {
+                        Text("Checked — in sync rotation")
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 if file.isMedia {
                     // REM  EVERY LINE EDITABLE HERE — his "i want you to be able to edit media metadata from this screen too".
