@@ -29,25 +29,54 @@ struct TVHome: View {
     @State private var theater = TVTheater()
     @State private var sheets = TVSheets()
     @Environment(\.scenePhase) private var scenePhase
-    /// A title picked on the Top Shelf, waiting for the library to load (A-042).
-    @State private var shelfPick: String?
+    /// A title picked on the Top Shelf, waiting for the library to load (A-042), and whether Play/Pause (play) or Select
+    /// (show where it is) was pressed (line 056b).
+    @State private var shelfPick: (path: String, play: Bool)?
+    /// Line 056b: the Library tab's pages, so Select on the Top Shelf can open the folder holding the title.
+    @State private var libraryNav = LibraryNavigation()
     @State private var modules = ModuleStore.shared
     /// The tab on screen: a module's name, or Settings.
     @State private var tab = ModuleStore.shared.shown.first?.rawValue ?? TVHome.settingsTab
     private static let settingsTab = "settings"
 
-    /// Plays the title picked on the Top Shelf from its stop point, Continue Watching queued after it.
+    /// Line 056b: Play/Pause on a Top Shelf title plays it from its stop point, and what follows stays in its own group
+    /// (music videos, the show's episodes, the subscription day, or its folder). Select opens where the title is, so the
+    /// other episodes, music videos or subscription videos can be seen, as in Apple's TV app.
     private func openFromShelf() {
-        guard let path = shelfPick, library.snapshot?.file(at: path) != nil else { return }
+        guard let pick = shelfPick, let snapshot = library.snapshot, snapshot.file(at: pick.path) != nil else { return }
         shelfPick = nil
-        // Line 056: the same queue as the Continue Watching row — music videos keep their playlist, TV episodes go on
-        // through the rest of the show.
-        var queue = ContinueWatching.shared.queue(for: path, in: library.snapshot)
-        // Line 014: a New Today pick goes on through its day.
-        if queue == [path], !ContinueWatching.shared.paths(in: library.snapshot).contains(path), let feed = library.snapshot?.subscriptions, let day = feed.days.first(where: { $0.paths.contains(path) }) {
-            queue = library.playable(feed.paths(day, newestFirst: UserDefaults.standard.bool(forKey: SubscriptionOrder.key)))
+        let path = pick.path
+        guard !pick.play else {
+            // Line 056: the same queue as the Continue Watching row.
+            let queue = library.playable(ContinueWatching.shared.queue(for: path, in: snapshot))
+            theater.play(path, in: queue.contains(path) ? queue : [path])
+            return
         }
-        theater.play(path, in: queue.contains(path) ? queue : [path])
+        if theater.presented { theater.stop() }
+        // A subscription video: the Subscriptions tab, with its days.
+        if ContinueWatching.subscriptionDay(of: path, in: snapshot) != nil, modules.shown.contains(.subscriptions) {
+            tab = AppModule.subscriptions.rawValue
+            return
+        }
+        // A show's episode, a music video or any other video: its folder in the Library.
+        guard modules.shown.contains(.library) else {
+            let queue = library.playable(ContinueWatching.shared.queue(for: path, in: snapshot))
+            theater.play(path, in: queue.contains(path) ? queue : [path])
+            return
+        }
+        tab = AppModule.library.rawValue
+        libraryNav.route = Self.folderRoute(ContinueWatching.folder(of: path), in: snapshot)
+    }
+
+    /// The folder's page, with each folder above it, so Back goes up one folder at a time as when browsing there
+    /// (the same pages Go to Show opens). The library's top when the folder is the top or is gone.
+    static func folderRoute(_ folder: String, in snapshot: LibrarySnapshot) -> [LibraryRoute] {
+        var parts: [String] = []
+        return folder.split(separator: "/").compactMap { part in
+            parts.append(String(part))
+            let path = parts.joined(separator: "/")
+            return snapshot.folder(at: path) == nil ? nil : LibraryRoute.folder(path)
+        }
     }
 
     /// Line 026: a title or playlist asked for through Siri or Shortcuts (SiriShortcuts.swift), once the library is here.
@@ -112,7 +141,7 @@ struct TVHome: View {
         .onChange(of: SiriPick.shared.request, initial: true) { openSiriPick() }
         .onChange(of: library.snapshot?.playlists?.keys.sorted()) { MediaworksShortcuts.libraryChanged() }
         .onOpenURL { url in
-            shelfPick = TopShelfFeed.path(from: url)?.path
+            shelfPick = TopShelfFeed.path(from: url)
             openFromShelf()
         }
         .modifier(RemoteQuestion(active: !theater.presented && !sheets.settings && !sheets.info))
@@ -132,7 +161,7 @@ struct TVHome: View {
 
     @ViewBuilder private func page(_ module: AppModule) -> some View {
         switch module {
-        case .library: MacLibraryView(library: library)
+        case .library: MacLibraryView(library: library, navigation: libraryNav)
         case .subscriptions: NavigationStack { SubscriptionsList().tvFooter() }.environment(library)
         case .appleMusic: NavigationStack { AppleMusicView().pageTitle("Music") }
         }

@@ -171,10 +171,19 @@ final class ContinueWatching {
     // REM  AMBER LINE 056 LOCKED: what plays on after a Continue Watching title — the same from the row and the tvOS Top Shelf.
     // REM  · MUSIC VIDEOS keep the playlist card's remaining queue, so the next music video follows.
     // REM  · TV EPISODES go on through the rest of that show, in order, starting at the one picked.
-    // REM  · MOVIES AND THE REST keep what they had: the rest of Continue Watching queued after them.
+    // REM  LINE 056b: a subscription video goes on through its day; anything else through the rest of its own folder.
+    // REM  · MOVIES AND THE REST used to keep the rest of Continue Watching queued after them, which jumped to an unrelated
+    // REM    Top Shelf / Continue Watching title (his report Dec 23: a daily subscription video went on to a music video).
     func queue(for path: String, in snapshot: LibrarySnapshot?) -> [String] {
+        Self.queue(for: path, cards: cards(in: snapshot), in: snapshot,
+                           newestFirst: UserDefaults.standard.bool(forKey: SubscriptionOrder.key))
+    }
+
+    /// What plays on after `path`, from the Continue Watching row or the tvOS Top Shelf (lines 056 and 056b):
+    /// music videos keep their playlist, TV episodes go on through the show, subscription videos through their day in the
+    /// Subscriptions sort order, and any other video through the checked videos left in its own folder.
+    static func queue(for path: String, cards: [ContinueCard], in snapshot: LibrarySnapshot?, newestFirst: Bool) -> [String] {
         guard let snapshot, let file = snapshot.file(at: path) else { return [path] }
-        let cards = cards(in: snapshot)
         if let card = cards.first(where: { $0.isPlaylist && $0.queue.contains(path) }),
            let at = card.queue.firstIndex(of: path) {
             return Array(card.queue[at...])
@@ -188,8 +197,26 @@ final class ContinueWatching {
             let rest = episodes[at...].filter { snapshot.file(at: $0)?.isChecked ?? true }
             return rest.contains(path) ? rest : [path] + rest
         }
-        let paths = cards.map(\.path)
-        return paths.contains(path) ? paths : [path]
+        // Line 056b: a subscription video goes on through its day, the whole day in the Subscriptions order as the day's
+        // list plays it (PlayOrder starts at the video picked).
+        if let feed = snapshot.subscriptions, let day = subscriptionDay(of: path, in: snapshot) {
+            let day = feed.paths(day, newestFirst: newestFirst).filter { snapshot.file(at: $0).map { $0.isVideo && $0.isChecked } == true }
+            return day.contains(path) ? day : [path]
+        }
+        // Line 056b: any other video goes on through the checked videos left in its own folder, never to other Continue
+        // Watching titles.
+        let folder = snapshot.siblings(of: path).filter { other in snapshot.file(at: other).map { $0.isVideo && $0.isChecked } == true }
+        return folder.firstIndex(of: path).map { Array(folder[$0...]) } ?? [path]
+    }
+
+    /// The folder holding `path`, as a library path ("" at the top of the library).
+    static func folder(of path: String) -> String {
+        path.split(separator: "/").dropLast().joined(separator: "/")
+    }
+
+    /// The subscription day holding `path`, if it is one of the subscriptions' videos.
+    static func subscriptionDay(of path: String, in snapshot: LibrarySnapshot) -> SubscriptionDay? {
+        snapshot.subscriptions?.days.first { $0.paths.contains(path) }
     }
 
     /// Whether the card is a TV episode, for Go to Show and Mark All as Watched.
