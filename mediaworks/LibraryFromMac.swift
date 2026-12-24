@@ -776,7 +776,34 @@ struct SyncSummarySection: View {
 }
 #endif
 
+// REM  056g — FASTER UP / DOWN IN FOLDERS ON THE APPLE TV. The list's focus lives here, outside the list, so a focus move
+// REM  (every Up / Down press) no longer redraws the whole folder list and decodes its pictures again. This view only
+// REM  passes the focus on and tells the phone which row the remote is on (line 050).
 private struct CachedFolderList: View {
+    let folder: CachedFolder
+    /// This folder, relative to the library ("" for the top).
+    let path: String
+    var isTop = false
+    /// Lyceum Media: only this device's copies; no checkboxes, playlists or sync switches (those are Lyceum Library's).
+    var mediaOnly = false
+    // REM  KEEP YOUR PLACE AFTER TRASH OR MOVE — his catch, 2026-10-28: "after deleting or moving to trash it looses your
+    // REM  place and goes to [> play all so you have to scroll back down thousands of media files and hope you get back".
+    // REM  The row remembers the file below it (above, if it was last); when it leaves the list, focus lands there.
+    @FocusState private var focusedFile: String?
+
+    var body: some View {
+        let rows = CachedFolderRows(folder: folder, path: path, isTop: isTop, mediaOnly: mediaOnly, focusedFile: $focusedFile)
+        #if os(tvOS)
+        rows
+            .equatable()
+            .onChange(of: focusedFile) { if let focusedFile { TVPageNow.shared.highlighted = focusedFile } }
+        #else
+        rows
+        #endif
+    }
+}
+
+private struct CachedFolderRows: View, Equatable {
     let folder: CachedFolder
     /// This folder, relative to the library ("" for the top).
     let path: String
@@ -801,8 +828,13 @@ private struct CachedFolderList: View {
     // REM  KEEP YOUR PLACE AFTER TRASH OR MOVE — his catch, 2026-10-28: "after deleting or moving to trash it looses your
     // REM  place and goes to [> play all so you have to scroll back down thousands of media files and hope you get back".
     // REM  The row remembers the file below it (above, if it was last); when it leaves the list, focus lands there.
-    @FocusState private var focusedFile: String?
+    var focusedFile: FocusState<String?>.Binding
     @State private var leaving: (gone: String, next: String)?
+
+    // Only what the list shows: a focus move changes none of these, so the rows are left as they are.
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.folder == b.folder && a.path == b.path && a.isTop == b.isTop && a.mediaOnly == b.mediaOnly
+    }
 
     /// The serving Mac can make a playlist from a folder from build 184 on (LibraryCache.folderRequestsBuild).
     private var macCanSaveFolder: Bool {
@@ -817,18 +849,17 @@ private struct CachedFolderList: View {
     // REM  LINE 050 — on the TV, the row the remote is on is told to the phone (TVPageNow); on the phone, that row is tinted and
     // REM  scrolled to while Play On is the TV and it is on this page.
     var body: some View {
+        #if os(iOS)
         ScrollViewReader { proxy in
             list
-                #if os(iOS)
                 .onChange(of: tvHighlight, initial: true) {
                     guard let highlighted = tvHighlight else { return }
                     withAnimation { proxy.scrollTo((highlighted as NSString).lastPathComponent, anchor: .center) }
                 }
-                #endif
-                #if os(tvOS)
-                .onChange(of: focusedFile) { if let focusedFile { TVPageNow.shared.highlighted = focusedFile } }
-                #endif
         }
+        #else
+        list
+        #endif
     }
 
     #if os(iOS)
@@ -1001,7 +1032,7 @@ private struct CachedFolderList: View {
                     }
                 }
                 #if os(tvOS)
-                .focused($focusedFile, equals: join(sub.name))
+                .focused(focusedFile, equals: join(sub.name))
                 #else
                 .listRowBackground(tvHighlight == join(sub.name) ? Color.accentColor.opacity(0.25) : nil)
                 #endif
@@ -1019,7 +1050,7 @@ private struct CachedFolderList: View {
             }
             .onMove(perform: canOrder ? { from, to in move(shownFolders.map(\.name), from, to) } : nil)
             ForEach(shownFiles) { file in
-                FileLink(path: join(file.name), fallback: file, showsCheckbox: !mediaOnly, focus: $focusedFile, onLeave: {
+                FileLink(path: join(file.name), fallback: file, showsCheckbox: !mediaOnly, focus: focusedFile, onLeave: {
                     let gone = join(file.name)
                     if let next = neighbor(of: gone) { leaving = (gone, next) }
                 }, step: canOrder && advancedNav ? step(file.name, in: shownFiles.map(\.name)) : nil)
@@ -1044,7 +1075,7 @@ private struct CachedFolderList: View {
         #endif
         .onChange(of: shownMedia) {
             guard let leaving, !shownMedia.contains(leaving.gone) else { return }
-            focusedFile = leaving.next
+            focusedFile.wrappedValue = leaving.next
             self.leaving = nil
         }
         .font(.lyceumBody)
@@ -2157,8 +2188,8 @@ private struct CachedPicture: View {
     let isVideo: Bool
 
     var body: some View {
-        if let data, let image = UIImage(data: data) {
-            Image(uiImage: image).resizable().scaledToFit()
+        if let data, let image = DecodedPictures.image(data) {
+            image.resizable().scaledToFit()
         } else {
             #if os(tvOS)
             Image(systemName: isVideo ? "film" : "music.note").font(.system(size: 48)).foregroundStyle(.secondary)

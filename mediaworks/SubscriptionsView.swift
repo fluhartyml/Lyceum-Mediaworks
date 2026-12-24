@@ -140,11 +140,7 @@ struct SubscriptionCover: View {
 
     private var image: Image? {
         guard let data = full ?? icon else { return nil }
-        #if os(macOS)
-        return NSImage(data: data).map { Image(nsImage: $0) }
-        #else
-        return UIImage(data: data).map { Image(uiImage: $0) }
-        #endif
+        return DecodedPictures.image(data)
     }
 }
 
@@ -260,12 +256,29 @@ struct SubscriptionsList: View {
 }
 
 /// One day's videos: play them straight through, delete the ones you are done with.
+// REM  056g — as in the folder list: the focus lives outside the list, so Up / Down no longer redraws every poster.
 private struct SubscriptionDayList: View {
+    let name: String
+    @FocusState private var focused: String?
+
+    var body: some View {
+        let rows = SubscriptionDayRows(name: name, focused: $focused)
+        #if os(tvOS)
+        rows.equatable()
+        #else
+        rows
+        #endif
+    }
+}
+
+private struct SubscriptionDayRows: View, Equatable {
     let name: String
     @Environment(MacLibrary.self) private var library
     @State private var moving: MovingFile?
     // REM  KEEP YOUR PLACE AFTER A DELETE — his catch, 2026-10-28, as in the folder list.
-    @FocusState private var focused: String?
+    var focused: FocusState<String?>.Binding
+
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.name == b.name }
     @State private var landing: String?
 
     private var day: SubscriptionDay? { library.snapshot?.subscriptions?.days.first { $0.name == name } }
@@ -316,20 +329,20 @@ private struct SubscriptionDayList: View {
                             .frame(maxWidth: path == paths.first ? Self.heroWidth : Self.cardWidth, alignment: .leading)
                         VStack(alignment: .leading, spacing: 4) {
                             #if os(tvOS)
-                            FileLink(path: path, fallback: file, queue: paths, showsCheckbox: false, focus: $focused, onLeave: { land(after: path) }, watch: watchChoice(path), showsPreview: false)
+                            FileLink(path: path, fallback: file, queue: paths, showsCheckbox: false, focus: focused, onLeave: { land(after: path) }, watch: watchChoice(path), showsPreview: false)
                                 // REM  EACH BUTTON TAKES FOCUS BY ITSELF. With the list's own style the whole row is one button on Apple TV:
                                 // REM  pressing left never reached the checkbox's side of the row (found in the simulator, 2026-12-07).
                                 .buttonStyle(.bordered)
                                 // Moving up or down lands on the video.
                                 .focusSection()
-                                .defaultFocus($focused, path, priority: .userInitiated)
+                                .defaultFocus(focused, path, priority: .userInitiated)
                             #else
                             // REM  Amber 05.012 (c) (LOCKED, Michael Dec 13): the New dot sits beside the title, as Apple's Podcasts marks a new episode.
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 if case .new = PlayedMarks.shared.state(path, length: file.info?.length) {
                                     Image(systemName: "circle.fill").imageScale(.small).foregroundStyle(.blue).accessibilityLabel("New")
                                 }
-                                FileLink(path: path, fallback: file, queue: paths, showsCheckbox: false, focus: $focused, onLeave: { land(after: path) }, watch: watchChoice(path), delete: { trash(path) }, showsPreview: false)
+                                FileLink(path: path, fallback: file, queue: paths, showsCheckbox: false, focus: focused, onLeave: { land(after: path) }, watch: watchChoice(path), delete: { trash(path) }, showsPreview: false)
                             }
                             #endif
                             #if os(tvOS)
@@ -361,7 +374,7 @@ private struct SubscriptionDayList: View {
         .font(.lyceumBody)
         .pageTitle(SubscriptionDay(name: name, paths: []).shortTitle)
         .onChange(of: paths) {
-            if let landing { focused = landing; self.landing = nil }
+            if let landing { focused.wrappedValue = landing; self.landing = nil }
         }
         .sheet(item: $moving) { file in
             MoveToFolderSheet(path: file.path, root: library.snapshot?.root) { folder in

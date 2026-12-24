@@ -413,6 +413,41 @@ struct ContinueWatchingRow: View {
 // REM  It was blurry because the card stretched the cache's 96 px icon (his catch, 2026-12-12). Same source as the
 // REM  Subscriptions posters (SubscriptionArt in SubscriptionsView.swift): the file's own picture, or a frame from it.
 // Also the video preview in front of each file in a folder (LibraryFromMac.swift, CachedFileRow).
+// REM  056g — DECODED PICTURES KEPT. SharpPicture, SubscriptionCover and the small row icons decoded their JPEG / PNG
+// REM  (UIImage(data:) / NSImage(data:)) on the main thread every time their body ran. The decoded picture is kept here,
+// REM  keyed by the picture's bytes, so a redraw reuses it.
+@MainActor
+enum DecodedPictures {
+    private final class Bytes: NSObject {
+        let data: Data
+        init(_ data: Data) { self.data = data }
+        override var hash: Int { data.hashValue }
+        override func isEqual(_ object: Any?) -> Bool { (object as? Bytes)?.data == data }
+    }
+    private static let kept: NSCache<Bytes, AnyObject> = {
+        let cache = NSCache<Bytes, AnyObject>()
+        cache.countLimit = 400
+        return cache
+    }()
+
+    static func image(_ data: Data) -> Image? {
+        let key = Bytes(data)
+        #if os(macOS)
+        if let hit = kept.object(forKey: key) as? NSImage { return Image(nsImage: hit) }
+        guard let image = NSImage(data: data) else { return nil }
+        #else
+        if let hit = kept.object(forKey: key) as? UIImage { return Image(uiImage: hit) }
+        guard let image = UIImage(data: data) else { return nil }
+        #endif
+        kept.setObject(image, forKey: key)
+        #if os(macOS)
+        return Image(nsImage: image)
+        #else
+        return Image(uiImage: image)
+        #endif
+    }
+}
+
 struct SharpPicture: View {
     let path: String
     let icon: Data?
@@ -427,10 +462,6 @@ struct SharpPicture: View {
 
     private var image: Image? {
         guard let data = full ?? icon else { return nil }
-        #if os(macOS)
-        return NSImage(data: data).map { Image(nsImage: $0) }
-        #else
-        return UIImage(data: data).map { Image(uiImage: $0) }
-        #endif
+        return DecodedPictures.image(data)
     }
 }
