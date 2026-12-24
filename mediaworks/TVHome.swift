@@ -545,7 +545,9 @@ struct TVPlayer: View {
 
     private var infoBar: some View {
         VStack {
-            Spacer()
+            // 056d: on Apple's video player the file name sits at the top edge, clear of Apple's play bar and the video's lower-thirds
+            // (his photo, 2026-12-24: "The Karon file name covers up the play bar"). Songs and Listen Mode keep the dark bar at the bottom.
+            if !usesApplePlayer { Spacer() }
             VStack(spacing: 8) {
                 if let problem = theater.problem { Text(problem) }
                 // REM  THE MEDIA BUTTONS AND THE TIME BAR (platforms N07) — his words, 2026-10-11: "i like the dark bar you have
@@ -605,8 +607,10 @@ struct TVPlayer: View {
             .padding(30)
             .frame(maxWidth: .infinity)
             .background(.black.opacity(0.6))
+            if usesApplePlayer { Spacer() }
         }
         .foregroundStyle(.white)
+        .padding(.top, usesApplePlayer ? 60 : 0)
     }
 
     private func handle(_ press: RemotePress) {
