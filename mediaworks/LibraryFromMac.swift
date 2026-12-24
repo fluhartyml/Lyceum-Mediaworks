@@ -35,7 +35,11 @@ final class MacLibrary {
     /// This device's copies of the files — Off, Automatic or Manual (DeviceSync.swift).
     let sync = DeviceSync()
 
+    /// The device's library, for the Advanced playback toggles (PlaybackToggles.swift).
+    private(set) static weak var shared: MacLibrary?
+
     init() {
+        Self.shared = self
         // A file played to the end on this device leaves the watchlists (A-041).
         PlayPositions.shared.onFinished = { [weak self] path in self?.watched(path) }
     }

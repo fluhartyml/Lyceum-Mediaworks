@@ -87,6 +87,7 @@ struct TheaterView: View {
             guard let item = note.object as? AVPlayerItem, item === player?.currentItem else { return }
             // The last one in the list has no next file to mark it finished, so it is marked here.
             if let now = library.nowPlaying { PlayedMarks.shared.add(PlayPositions.key(now)) }
+            if let path = PlaybackToggles.libraryPath(library.nowPlaying) { PlaybackToggles.playedToEnd(path) }   // PlaybackToggles.swift
             if let next = library.theaterNeighbor(1) { library.nowPlaying = next }
         }
         .onDisappear {

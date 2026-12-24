@@ -127,7 +127,10 @@ final class PhonePlayer {
         stats.watch(item, name: (path as NSString).lastPathComponent, path: path)
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { _ in
-            MainActor.assumeIsolated { self.advance(ended: true) }
+            MainActor.assumeIsolated {
+                PlaybackToggles.playedToEnd(path)   // Thumbs Up When Played 100% (PlaybackToggles.swift)
+                self.advance(ended: true)
+            }
         }
         let file = entry(path)
         SystemNowPlaying.shared.show(player, title: file?.info?.title ?? ((path as NSString).lastPathComponent as NSString).deletingPathExtension,

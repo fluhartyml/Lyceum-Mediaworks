@@ -292,7 +292,10 @@ final class TVTheater {
             publishNowPlaying((path as NSString).deletingPathExtension.components(separatedBy: "/").last ?? path)
             if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
             endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { _ in
-                MainActor.assumeIsolated { self.advance(ended: true) }
+                MainActor.assumeIsolated {
+                    PlaybackToggles.playedToEnd(path)   // Thumbs Up When Played 100% (PlaybackToggles.swift)
+                    self.advance(ended: true)
+                }
             }
             await keeper.resume(path, for: item)
             // REM  THE HEAD START — his ask 2026-11-09 after the 0:06 stall on this TV (StartBuffer.swift).
@@ -1004,6 +1007,8 @@ struct TVAdvancedSettings: View {
             }
             // REM  BUFFER BEFORE PLAYING — his word 2026-11-09 (StartBuffer.swift).
             Section("Buffer before playing") { StartBufferPicker() }
+            // REM  UNCHECK AFTER PLAYING / THUMBS UP WHEN PLAYED 100% — his "lets add those toggles", Dec 24, 2026 (PlaybackToggles.swift).
+            Section("After playing") { PlaybackToggleRows() }
             // REM  RESET PLAYBACK POSITIONS — his yes 2026-11-16 (PlayPositions.resetAll).
             Section("Where you stopped") {
                 ResetPositionsButton()

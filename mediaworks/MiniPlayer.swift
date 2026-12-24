@@ -98,6 +98,7 @@ final class MiniPlayer {
                                                              object: nil, queue: .main) { [weak self] note in
             MainActor.assumeIsolated {
                 guard let self, (note.object as? AVPlayerItem) === self.player.currentItem else { return }
+                if let path = PlaybackToggles.libraryPath(self.current) { PlaybackToggles.playedToEnd(path) }   // PlaybackToggles.swift
                 self.advance()
             }
         }

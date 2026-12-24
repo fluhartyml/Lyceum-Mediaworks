@@ -568,6 +568,11 @@ final class LibraryCatalog {
     // REM  Amber 05.003 (LOCKED, Michael Dec 13): "not remove automatically, i am more partial to unchecking after you watch a
     // REM  subscription so you cn know whats been seen before you delete". A subscription video played to the end unchecks itself
     // REM  (the Remove Watched Videos picker is gone); playing an unchecked one checks it again at the start (his Oct 15 rule).
+    /// A mark this Mac's own playing sets (the Advanced playback toggles, PlaybackToggles.swift) — as its own checkbox does.
+    func applyFromPlayback(_ op: CacheRequest.Op, _ path: String) {
+        apply(CacheRequest(op: op, path: path))
+    }
+
     /// A subscription video played to the end: unchecked, so what has been seen is plain before anything is deleted.
     func uncheckWatchedSubscription(_ path: String) {
         guard snapshot?.subscriptions?.allPaths.contains(path) == true, snapshot?.file(at: path)?.checked != false else { return }

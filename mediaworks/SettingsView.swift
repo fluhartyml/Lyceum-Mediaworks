@@ -68,6 +68,13 @@ struct SettingsView: View {
             // REM  DELETING is the Mac's alone now. The iPhone's and iPad's Instant Delete only skipped a second question, and that
             // REM  question is gone (his word 2026-12-09: "asks a redundand are you sure").
             #if os(macOS)
+            // REM  ADVANCED — the Mac's Settings have no Advanced page, so the two playback toggles sit in an Advanced section here
+            // REM  (his "lets add those toggles", Dec 24, 2026; PlaybackToggles.swift).
+            Section {
+                PlaybackToggleRows()
+            } header: {
+                Text("Advanced").font(.lyceumHeadline)
+            }
             Section {
                 Toggle("Delete instantly (skip the 30-day Trash)", isOn: $instantDelete)
                     .font(.lyceumBody)
@@ -174,6 +181,8 @@ private struct PhoneAdvancedSettings: View {
                 RestartServerSection()
             }
             Section {
+                // REM  UNCHECK AFTER PLAYING / THUMBS UP WHEN PLAYED 100% — his "lets add those toggles", Dec 24, 2026 (PlaybackToggles.swift).
+                PlaybackToggleRows()
                 // REM  RESET PLAYBACK POSITIONS — his yes 2026-11-16 (PlayPositions.resetAll).
                 ResetPositionsButton().info(ResetPositionsButton.explained)
             } header: { Text("Playback").font(.lyceumHeadline) }

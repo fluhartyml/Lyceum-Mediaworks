@@ -205,6 +205,8 @@ final class PlayPositions {
         let startOver = seconds < Self.lead || nearEnd
         // REM  Played to the end — the watchlists let it go (A-041). Only library files; told once per stop, at the stop.
         if nearEnd, now, Self.isSynced(key) { PlayedMarks.shared.add(key); onFinished?(key) }
+        // Uncheck After Playing (Settings → Advanced, PlaybackToggles.swift): stopped, paused or left once finished.
+        if now, Self.isSynced(key) { PlaybackToggles.stopped(key, seconds: seconds, duration: duration) }
         // REM  While playing, "barely started" is not written — the player is still finding its place (a seek in flight).
         if startOver && !now { return }
         let mark = Mark(seconds: startOver ? 0 : seconds, when: .now)
