@@ -73,7 +73,7 @@ final class AppleTVWatch {
             while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)) }
             return
         }
-        let browser = NWBrowser(for: .bonjour(type: TVRemoteService.type, domain: nil), using: .tcp)
+        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: TVRemoteService.type, domain: nil), using: .tcp)
         browser.browseResultsChangedHandler = { results, _ in
             MainActor.assumeIsolated { self.found(results) }
         }
@@ -89,7 +89,7 @@ final class AppleTVWatch {
     private func found(_ results: Set<NWBrowser.Result>) {
         var now: [String: NWEndpoint] = [:]
         for result in results {
-            if case .service(let name, _, _, _) = result.endpoint { now[name] = result.endpoint }
+            if case .service(let name, _, _, _) = result.endpoint, !TVRemoteService.isOwn(result) { now[name] = result.endpoint }
         }
         endpoints = now
         for service in now.keys where tvs[service] == nil {

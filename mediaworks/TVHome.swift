@@ -440,10 +440,20 @@ final class TVTheater {
     private func remoteState(for device: String?) -> RemoteState {
         let mode = ListenMode.effective(ListenMode(rawValue: UserDefaults.standard.string(forKey: ListenMode.key) ?? "") ?? .automatic,
                                        processing: UserDefaults.standard.bool(forKey: ListenMode.processingKey))
-        return RemoteState(tvName: networkName ?? UIDevice.current.name, path: current, isPlaying: isPlaying,
+        var state = RemoteState(tvName: networkName ?? UIDevice.current.name, path: current, isPlaying: isPlaying,
                            access: RemoteAccess.shared.state(device), elapsed: elapsed, duration: duration,
                            listening: current.map { mode.isListening(to: kind($0)) }, visualizer: saver.visualizer?.title,
                            screensaver: saver.showing, behindSong: BehindSong.current.rawValue, page: TVPageNow.shared.page)
+        // TMW.003: the title and album art of what is playing, for a remote that shows them.
+        if let current {
+            let file = kind(current)
+            state.title = file?.info?.title ?? ((current as NSString).lastPathComponent as NSString).deletingPathExtension
+            state.artist = file?.info?.artist ?? file?.info?.show
+            state.album = file?.info?.album
+            state.artwork = file?.info?.thumbnail
+            state.audio = file.map { $0.kind == "audio" }
+        }
+        return state
     }
 
     private func handle(_ command: RemoteCommand) {

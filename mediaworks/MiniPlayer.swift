@@ -83,6 +83,9 @@ final class MiniPlayer {
 
     init() {
         continuous = Continuous(rawValue: UserDefaults.standard.string(forKey: "miniPlayerContinuous") ?? "") ?? .off
+        #if os(macOS)
+        LocalRemoteHost.shared.mini = self   // TMW.001: remotes can drive the mini player (LocalRemote.swift)
+        #endif
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
                                                       queue: .main) { [weak self] time in
             MainActor.assumeIsolated {
@@ -159,6 +162,20 @@ final class MiniPlayer {
         let target = continuous == .otherPane ? other(source) : source
         if let url = nextItem(in: target) { load(url, from: target); player.play(); isPlaying = true }
     }
+
+    #if os(macOS)
+    /// Stop from a remote (TMW.001): pauses, lets the file go, and clears Control Center.
+    func remoteStop() {
+        keeper.leave()
+        player.pause()
+        isPlaying = false
+        player.replaceCurrentItem(with: nil)
+        current = nil
+        currentSource = nil
+        elapsed = 0
+        duration = 0
+    }
+    #endif
 
     /// Stops and hands back what was playing and where — for opening it full-size in Theater.
     func handOff() -> URL? {

@@ -42,6 +42,7 @@ final class PhonePlayer {
     @ObservationIgnored private var statusWatch: NSKeyValueObservation?
 
     init() {
+        LocalRemoteHost.shared.register(self)   // TMW.005: remotes can drive this player (LocalRemote.swift)
         statusWatch = player.observe(\.timeControlStatus) { [weak self] _, _ in
             Task { @MainActor [weak self] in
                 guard let self, !self.isStarting else { return }

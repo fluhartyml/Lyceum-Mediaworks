@@ -91,6 +91,9 @@ struct TheaterView: View {
         }
         .onDisappear {
             keeper?.leave(); player?.pause()
+            #if os(macOS)
+            LocalRemoteHost.shared.theaterPlayer = nil
+            #endif
             SystemNowPlaying.shared.clear(player)
             #if os(macOS)
             saver.stop()
@@ -142,6 +145,9 @@ struct TheaterView: View {
         #endif
         guard let url = library.nowPlaying, Self.playable(url) else {
             player = nil
+            #if os(macOS)
+            LocalRemoteHost.shared.theaterPlayer = nil
+            #endif
             return
         }
         #if os(macOS)
@@ -161,6 +167,10 @@ struct TheaterView: View {
 
     /// Plays from where this file was left (PlayPositions.swift), unless it was barely started or nearly finished.
     private func begin(_ newPlayer: AVPlayer, key: String) {
+        #if os(macOS)
+        LocalRemoteHost.shared.theaterPlayer = newPlayer   // TMW.001: remotes can drive Theater (LocalRemote.swift)
+        LocalRemoteHost.shared.library = library
+        #endif
         #if os(macOS)
         // E-014: a song's sound feeds the visualizer behind it.
         if let url = library.nowPlaying, isAudio(url), let item = newPlayer.currentItem { SongSound.shared.tap(item) }

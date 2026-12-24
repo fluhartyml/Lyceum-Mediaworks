@@ -63,6 +63,16 @@ nonisolated struct RemoteState: Codable, Sendable, Equatable {
     var behindSong: String?
     /// Line 050: the page the TV is on (TVPage.swift). Nil from an Apple TV older than 359.
     var page: TVPage?
+    // REM  TMW.003 / TMW.005 (MediaWorks half): what is playing, for a remote that shows it (title and album art on Tally Matrix
+    // REM  Clock). All optional, so older remotes and older players still read each other. isPlaying is the active-playback flag.
+    /// The title of the file playing.
+    var title: String? = nil
+    var artist: String? = nil
+    var album: String? = nil
+    /// The album art or poster — the library's small picture (PNG).
+    var artwork: Data? = nil
+    /// True when what is playing is a song.
+    var audio: Bool? = nil
 }
 
 nonisolated enum TVRemoteService {
@@ -228,6 +238,8 @@ final class TVRemote {
                 var endpoints: [String: NWEndpoint] = [:], tvs: [RemoteTV] = []
                 for result in results {
                     guard case let .service(name, _, _, _) = result.endpoint else { continue }
+                    // TMW.005: this device's own announcement (LocalRemote.swift) is not a player to pick.
+                    if TVRemoteService.isOwn(result) { continue }
                     var id = name
                     if case let .bonjour(record) = result.metadata, let own = record[TVRemoteService.idKey], !own.isEmpty { id = own }
                     // The same TV on Wi-Fi and Ethernet is one TV.

@@ -194,6 +194,9 @@ struct ContentView: View {
         #else
         .task { await fromMac.keepUpToDate() }
         #endif
+        // TMW.001 / TMW.005: this Mac, iPhone or iPad answers remotes like the Apple TV does (LocalRemote.swift).
+        .task { LocalRemoteHost.shared.announce() }
+        .modifier(LocalRemoteQuestion())
         .alert("Library", isPresented: Binding(get: { library.errorMessage != nil },
                                                set: { if !$0 { library.errorMessage = nil } })) {
             Button("OK") { library.errorMessage = nil }
