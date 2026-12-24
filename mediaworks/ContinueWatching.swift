@@ -328,10 +328,11 @@ struct ContinueWatchingRow: View {
                             #endif
                             .accessibleContextMenu {
                                 // Line 056: Go to Show, Mark as Watched, Mark All as Watched, then Remove from Continue Watching.
+                                // Line 056e: his ask Dec 24: Go to {folder name} for any card in a folder, not only Go to Show on TV episodes.
                                 let episode = ContinueWatching.shared.isEpisode(path, in: snapshot)
-                                let folder = (path as NSString).deletingLastPathComponent
-                                if episode, !folder.isEmpty {
-                                    Button { goToShow(folder) } label: { Label("Go to Show", systemImage: "tv") }
+                                let folder = ContinueWatching.folder(of: path)
+                                if !folder.isEmpty {
+                                    Button { goToShow(folder) } label: { Label("Go to \(goToName(folder, path: path, episode: episode))", systemImage: episode ? "tv" : "folder") }
                                 }
                                 Button { ContinueWatching.shared.markWatched(item) } label: { Label("Mark as Watched", systemImage: "checkmark.circle") }
                                 if episode {
@@ -349,7 +350,22 @@ struct ContinueWatchingRow: View {
         .scrollClipDisabled()
     }
 
-    /// Opens the folder holding the episode, the show's page in the library.
+    /// Line 056e: the name in "Go to {folder name}". The folder's own name, except for a TV episode in a season folder
+    /// ("Star Blazers/Season 1"): then the series, by its Show tag or else the folder above the season, so it reads
+    /// "Go to Star Blazers". The button still opens the folder holding the video.
+    private func goToName(_ folder: String, path: String, episode: Bool) -> String {
+        let name = (folder as NSString).lastPathComponent
+        guard episode else { return name }
+        if let show = snapshot?.file(at: path)?.info?.show?.trimmingCharacters(in: .whitespaces), !show.isEmpty { return show }
+        let parent = ContinueWatching.folder(of: folder)
+        if !parent.isEmpty, name.range(of: "^(season|series|staffel|s)\\s*\\d+", options: [.regularExpression, .caseInsensitive]) != nil {
+            return (parent as NSString).lastPathComponent
+        }
+        return name
+    }
+
+    /// Opens the folder holding the card's video, its page in the library (line 056e: any folder, not only a show's).
+    /// On iPhone, iPad and Apple TV each folder above it is opened too, so Back goes up one folder at a time.
     private func goToShow(_ folder: String) {
         #if os(macOS)
         ShowFolderRequest.shared.folder = folder
